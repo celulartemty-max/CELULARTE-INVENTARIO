@@ -19,7 +19,7 @@ export default function TikTokOrdersPage(){
  },[]);
  const ordered=[...orders].sort((a,b)=>new Date(a.created_at).getTime()-new Date(b.created_at).getTime());
  const numbers=new Map(ordered.map((order,index)=>[order.id,'TT-'+String(index+1).padStart(4,'0')]));
- const visible=orders.filter(o=>view==='history'?o.inventory_status==='REGISTERED':o.inventory_status!=='REGISTERED');
+ const visible=orders.filter(o=>view==='history'?['REGISTERED','PENDING_POS'].includes(o.inventory_status??''):!['REGISTERED','PENDING_POS'].includes(o.inventory_status??''));
  return <div className="fullWorkspace fullOrderList">
   <Link className="fullListBack" href="/salidas">← Salidas</Link>
   <h1>Gestión de Pedidos</h1>
@@ -33,7 +33,7 @@ export default function TikTokOrdersPage(){
   </nav>
   {loading&&<p>Cargando pedidos TikTok…</p>}
   {error&&<p role="alert">{error}</p>}
-  {!loading&&!error&&!visible.length&&<p>{view==='history'?'No hay pedidos registrados en sistema.':'No hay pedidos pendientes.'}</p>}
+  {!loading&&!error&&!visible.length&&<p>{view==='history'?'No hay pedidos cerrados.':'No hay pedidos pendientes.'}</p>}
   {!loading&&!error&&<div className="fullListRows">{[...visible].reverse().map(order=>{
    const pieces=(Array.isArray(order.items)?order.items:[]).reduce((n,item)=>n+(Number(item.qty)||0),0);
    return <Link className="fullListRow" href={"/salidas/pedidos/tiktok/"+order.id} key={order.id}>
