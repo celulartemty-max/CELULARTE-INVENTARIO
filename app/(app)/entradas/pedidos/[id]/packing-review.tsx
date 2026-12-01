@@ -23,6 +23,9 @@ export function boxGrid(box: PackingBox, colorOrder: string[] = []) {
 export default function PackingReview({ packing, busy, onChange,products=[],mixed=false }: {
     packing: Packing; busy: boolean; onChange: (packing: Packing) => void;products?:{id:string;name:string}[];mixed?:boolean;
 }) {
+    const [picked, setPicked] = useState<number[]>([]);
+    const [pickedBox, setPickedBox] = useState(-1);
+    const [bulkProduct, setBulkProduct] = useState('');
     const [selected, setSelected] = useState(0);
     const [reviewed, setReviewed] = useState<number[]>([]);
     const [pendingOnly, setPendingOnly] = useState(false);
@@ -32,12 +35,23 @@ export default function PackingReview({ packing, busy, onChange,products=[],mixe
     const index = visible.includes(selected) ? selected : (visible[0] ?? -1);
     const box = packing.boxes[index];
     const position = visible.indexOf(index);
+    const selection = pickedBox === index ? picked : [];
+    function toggleLine(i:number) {
+        setPickedBox(index);
+        setPicked(selection.includes(i)?selection.filter(n=>n!==i):[...selection,i]);
+    }
+    function assignLines() {
+        if(!box||!bulkProduct||!selection.length)return;
+        changeBox({...box,items:box.items.map((l,i)=>selection.includes(i)?{...l,productId:bulkProduct}:l)});
+        setPicked([]);
+    }
     const grid = box ? boxGrid(box, packing.colors) : null;
     const availableColors = orderedPackingColors(packing.boxes.flatMap(value => value.items.map(item => item.color)).filter(Boolean), packing.colors);
     const missing = box?.items.filter(item => item.expected === null).length ?? 0;
     const total = box?.items.reduce((sum, item) => sum + (item.expected ?? 0), 0) ?? 0;
 
     function changeBox(next: PackingBox) {
+        setPicked([]);
         setReviewed(previous => previous.filter(value => value !== index));
         onChange({ ...packing, boxes: packing.boxes.map((value, i) => i === index ? next : value) });
     }
@@ -82,7 +96,7 @@ export default function PackingReview({ packing, busy, onChange,products=[],mixe
         {[...new Set(packing.boxes.flatMap(b=>b.items.map(l=>l.productLabel||'')).filter(Boolean))].map(label=>{
             const lines=packing.boxes.flatMap(b=>b.items).filter(l=>l.productLabel===label);
             return <label key={label} className="receivingField">{label} · {lines.reduce((s,l)=>s+(l.expected??0),0)} piezas
-            <select required aria-label={`Producto para ${label}`} value={lines[0]?.productId||''} onChange={e=>onChange({...packing,boxes:packing.boxes.map(b=>({...b,items:b.items.map(l=>l.productLabel===label?{...l,productId:e.target.value||undefined}:l)}))})}><option value="">Selecciona el producto del catálogo…</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>;
+            <select aria-label={`Producto para ${label}`} value={lines.every(l=>l.productId===lines[0]?.productId)?lines[0]?.productId||'':''} onChange={e=>onChange({...packing,boxes:packing.boxes.map(b=>({...b,items:b.items.map(l=>l.productLabel===label?{...l,productId:e.target.value||undefined}:l)}))})}><option value="">Selecciona el producto del catálogo…</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>;
         })}
         <div className="packingReviewTop">
             <div><h3>Revisión por caja</h3><p>{packing.boxes.length} cajas · {reviewed.length} revisadas · {packing.boxes.length - reviewed.length} pendientes</p></div>
@@ -98,6 +112,17 @@ export default function PackingReview({ packing, busy, onChange,products=[],mixe
         </div>
         {box && grid ? <>
             <div className="packingSheetTitle"><b>Caja {box.number}</b><span>{grid.models.length} modelos · {grid.colors.length} colores</span><span>{total.toLocaleString('es-MX')} piezas de referencia{missing > 0 ? ' conocidas' : ''}</span></div>
+            {mixed&&<div style={{border:'1px solid #cbd5e1',borderRadius:12,padding:12,marginBlock:12}}>
+                <b>Asignar productos en caja {box.number}</b>
+                <p>{box.items.filter(l=>!l.productId).length} líneas sin asignar · {selection.length} seleccionadas · {selection.reduce((sum,i)=>sum+(box.items[i]?.expected??0),0)} piezas</p>
+                <div className="actions">
+                    <button type="button" className="receivingSecondary" onClick={()=>{setPickedBox(index);setPicked(box.items.map((_,i)=>i));}}>Seleccionar toda la caja</button>
+                    <button type="button" className="receivingSecondary" onClick={()=>{setPickedBox(index);setPicked(box.items.flatMap((l,i)=>l.productId?[]:[i]));}}>Seleccionar sin asignar</button>
+                    <button type="button" className="receivingSecondary" onClick={()=>setPicked([])}>Limpiar selección</button>
+                </div>
+                <label className="receivingField">Producto del catálogo<select value={bulkProduct} onChange={e=>setBulkProduct(e.target.value)}><option value="">Selecciona producto…</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+                <button type="button" className="receivingPrimary" disabled={!selection.length||!bulkProduct} onClick={assignLines}>Asignar producto a seleccionados</button>
+            </div>}
             <p className="packingSheetHelp">Cantidades del packing list, no del conteo real. Edita una celda para corregirla. Amarillo = cantidad sin identificar; — = combinación no incluida.</p>
             <div className="packingSheetScroll" role="region" aria-label={`Hoja de la caja ${box.number}`} tabIndex={0}>
                 <table className="packingSheet">
@@ -107,6 +132,7 @@ export default function PackingReview({ packing, busy, onChange,products=[],mixe
                         const lines = grid.cells.get(JSON.stringify([model, color])) ?? [];
                         return <td key={color} className={lines.some(i => box.items[i].expected === null) ? 'packingUnclear' : ''}>
                             {lines.length ? lines.map((lineIndex, duplicate) => <div className="packingCell" key={lineIndex}>
+                                {mixed&&<label style={{display:'flex',alignItems:'center',gap:6,color:box.items[lineIndex].productId?'#166534':'#b91c1c',fontSize:12}}><input type="checkbox" style={{width:18,height:18}} checked={selection.includes(lineIndex)} onChange={()=>toggleLine(lineIndex)} />{products.find(p=>p.id===box.items[lineIndex].productId)?.name||'Sin asignar'}</label>}
                                 {box.items[lineIndex].productLabel?<small><b>{box.items[lineIndex].productLabel}</b></small>:lines.length > 1 && <small>Duplicado {duplicate + 1}: corrige en “Ajustar”</small>}
                                 <input type="number" inputMode="numeric" min={0} max={1000000} step={1} placeholder="Revisar" aria-label={`Caja ${box.number}, ${model || 'sin modelo'}, ${color || 'sin color'}${lines.length > 1 ? `, línea ${duplicate + 1}` : ''}`} value={box.items[lineIndex].expected ?? ''}
                                     onChange={event => changeBox({ ...box, items: box.items.map((item, i) => i === lineIndex ? { ...item, expected: event.target.value === '' ? null : Number(event.target.value) } : item) })} />
