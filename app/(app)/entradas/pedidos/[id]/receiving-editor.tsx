@@ -186,14 +186,14 @@ export default function ReceivingEditor({ data, products,initialOrderId,initialB
  <div className="actions"><button disabled={busy || !file || !targetOrder || (sheetChoice.file===file&&sheetChoice.names.length>1&&!sheetChoice.selected)} onClick={() => run(async () => { const f = new FormData(); f.set('file', await preparePackingUpload(file!)); if(sheetChoice.file===file&&sheetChoice.selected)f.set('sheet',sheetChoice.selected); const r = await fetch('/api/receiving/interpret', { method: 'POST', body: f }); const j = await r.json(); if(r.status===409&&Array.isArray(j.sheets)){setSheetChoice({file,names:j.sheets,selected:''});setPacking(null);return} if (!r.ok)
             throw new Error(j.error); setReviewVersion(v => v + 1); setPacking(j); setRaw(JSON.stringify(j, null, 2)); })}>{busy ? 'Procesando…' : file&&/\.xlsx$/i.test(file.name)?'Leer Excel':'Leer packing list con IA'}</button><button disabled={busy || !targetOrder} onClick={manual}>Capturar sin archivo</button></div>
  {error&&<p className="receivingError" role="alert">{error}</p>}
- {packing && <form className="formGrid receivingPackingForm" onSubmit={e => { e.preventDefault(); const form = new FormData(e.currentTarget); run(async () => { const p = packingSchema.parse(JSON.parse(raw)); if(!targetOrder)throw new Error('Selecciona el pedido.'); p.reference = targetOrder.reference; const j = await act({ action: 'packing', orderId: targetOrder.id, packing: p, documentReference: String(form.get('reference')||'') }); setPacking(null); setRaw(''); if (file) {
+ {packing && <form className="formGrid receivingPackingForm" noValidate onSubmit={e => { e.preventDefault(); const form = new FormData(e.currentTarget); run(async () => { if(form.get('confirmPacking')!=='on')throw new Error('Marca la casilla de confirmación antes de guardar.'); const p = packingSchema.parse(JSON.parse(raw)); if(p.boxes.some(b=>!b.number.trim()))throw new Error('Revisa los números de caja: no pueden estar vacíos.'); if(currentBatch?.is_mixed&&p.boxes.some(b=>b.items.some(l=>!l.productId)))throw new Error('Asigna el producto del catálogo a todas las líneas del pedido mixto antes de confirmar.'); if(!targetOrder)throw new Error('Selecciona el pedido.'); p.reference = targetOrder.reference; const j = await act({ action: 'packing', orderId: targetOrder.id, packing: p, documentReference: String(form.get('reference')||'') }); setPacking(null); setRaw(''); if (file) {
                 try {
                     await upload(file, { orderId: j.orderId });
                 }
                 catch {
                     throw new Error('Contenido guardado en el pedido, pero el archivo no se adjuntó. Puedes volver a adjuntarlo en la sección de documentos del pedido.');
                 }
-            } setFile(null); }); }}>
+            } setFile(null); setOrderNotice('✓ Packing list guardado correctamente.'); if(!foreignOrder){setDetailTab('count');setActive(null);setCountVersion(v=>v+1);} window.scrollTo({top:0,behavior:'smooth'}); }); }}>
  <h3>Revisar y confirmar</h3>{packing.warnings.length > 0 && <details className="packingWarnings"><summary>{packing.warnings.length} avisos de la lectura · revisar antes de confirmar</summary>{packing.warnings.map((w, i) => <p key={i}>{w.replace(/expected\s*:\s*null/gi, 'cantidad de referencia vacía')}</p>)}</details>}
  <label>Referencia leída en el documento (verifica que sea el pedido correcto)<input name="reference" defaultValue={packing.reference} maxLength={160}/></label>
  <PackingReview key={reviewVersion} packing={packing} busy={busy} onChange={editPacking} products={products} mixed={currentBatch?.is_mixed}/>
@@ -205,7 +205,7 @@ export default function ReceivingEditor({ data, products,initialOrderId,initialB
             catch {
                 setError('Revisa la estructura del detalle. No se ha importado nada.');
             } }}>Actualizar vista previa</button></details>
- <label><input type="checkbox" required/> Confirmo que el contenido corresponde al pedido seleccionado y a sus números de caja. Las cantidades contadas seguirán vacías.</label><button disabled={busy}>Confirmar contenido para este pedido</button>
+ <label><input type="checkbox" name="confirmPacking" required/> Confirmo que el contenido corresponde al pedido seleccionado y a sus números de caja. Las cantidades contadas seguirán vacías.</label>{error&&<p className="receivingError" role="alert">{error}</p>}<button type="submit" disabled={busy}>{busy?'Guardando contenido…':'Confirmar contenido para este pedido'}</button>
  </form>}
  </section>
  </>}
