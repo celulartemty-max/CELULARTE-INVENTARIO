@@ -87,11 +87,12 @@ export function readPackingExcel(data:Buffer,sheetName?:string){
  // A homogeneous product description can legitimately omit colour entirely.
  // Do not invent BLACK/CLEAR, turn this into a mixed order, or accept a broken
  // colour suffix. Explicit colour tables and varied Material labels stay strict.
- const materialNoColor=descriptionColors&&materialLabels.length===1
+ const packagingColorOnly=descriptionColors&&materialLabels.length===1&&/\b(?:privacy|privacidad)\b/i.test(materialLabels[0])&&/\b(?:package|packaging)\s*[-–—]\s*(?:black|white)\s*[-–—]\s*\(\s*4\s*in\s*1\s*\)\s*$/i.test(materialLabels[0]);
+ const materialNoColor=packagingColorOnly||(descriptionColors&&materialLabels.length===1
   && /\b(?:glass|lens|mica|protector|privacy|privacidad|case|cover|holder|socket)\b/i.test(materialLabels[0])
   && !/[-–—]\s*(?:black|white|blue|red|pink|purple|green|yellow|orange|gold|silver|clear|transparent|grey|gray|brown|beige|navy|negro|blanco|azul|rojo|rosa|morado|verde|amarillo|naranja|dorado|plateado|transparente|gris|cafe)\b/i.test(materialLabels[0])
   && (!/[-–—\u3400-\u9fff]/.test(materialLabels[0]) || /\b(?:privacy|privacidad)\b/i.test(materialLabels[0]))
-  && !/\b(?:black|white|blue|red|pink|purple|green|yellow|orange|gold|silver|clear|transparent|grey|gray|brown|beige|navy|negro|blanco|azul|rojo|rosa|morado|verde|amarillo|naranja|dorado|plateado|transparente|gris|cafe)\s*$/i.test(materialLabels[0]);
+  && !/\b(?:black|white|blue|red|pink|purple|green|yellow|orange|gold|silver|clear|transparent|grey|gray|brown|beige|navy|negro|blanco|azul|rojo|rosa|morado|verde|amarillo|naranja|dorado|plateado|transparente|gris|cafe)\s*$/i.test(materialLabels[0]));
  if(colorCol>=0&&(qtyCol<0||wideColors.length))throw Error('La tabla COLOR/CANTIDAD tiene columnas sin identificar. Revisa sus encabezados.');
  if(colorCol<0&&!descriptionColors&&(!wideColors.length||(qtyCol<0&&totalCol<0&&boxTotalCol<0)))throw Error('Faltan colores o una columna Quantity/Total para validar el Excel.');
  const colors:string[]=[],boxes:{number:string;items:{model:string;color:string;expected:number;productLabel?:string}[]}[]=[],byBox=new Map<string,typeof boxes[number]>(),pairs=new Set<string>(),declared=new Map<string,number>();
