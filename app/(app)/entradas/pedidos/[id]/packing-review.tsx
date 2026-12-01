@@ -72,6 +72,13 @@ export default function PackingReview({ packing, busy, onChange,products=[],mixe
     }
 
     return <fieldset className="packingReview" disabled={busy}>
+        {mixed&&<label className="receivingField">Asignar un mismo producto a todas las cajas
+            <select aria-label="Producto para todas las cajas" value={(()=>{const ids=new Set(packing.boxes.flatMap(b=>b.items.map(l=>l.productId||'')));return ids.size===1?Array.from(ids)[0]:''})()} onChange={e=>{const id=e.target.value;if(!id)return;if(packing.boxes.some(b=>b.items.some(l=>l.productId&&l.productId!==id))&&!confirm('¿Reemplazar las asignaciones existentes de todas las cajas?'))return;onChange({...packing,boxes:packing.boxes.map(b=>({...b,items:b.items.map(l=>({...l,productId:id}))}))});}}>
+                <option value="">Selecciona un producto del catálogo…</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <small>Usa esta opción si todas las cajas contienen el mismo producto. Para pedidos con distintos productos, asigna por grupo o línea.</small>
+        </label>}
+
         {[...new Set(packing.boxes.flatMap(b=>b.items.map(l=>l.productLabel||'')).filter(Boolean))].map(label=>{
             const lines=packing.boxes.flatMap(b=>b.items).filter(l=>l.productLabel===label);
             return <label key={label} className="receivingField">{label} · {lines.reduce((s,l)=>s+(l.expected??0),0)} piezas
