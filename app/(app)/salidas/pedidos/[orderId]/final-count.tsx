@@ -14,7 +14,7 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  const trevinoTotal=differences.reduce((n,d)=>n+Math.max(0,d),0);
  const surplus=differences.reduce((n,d)=>n+Math.max(0,-d),0);
  const valid=lines.every(l=>l.productId&&l.quantity!==''&&Number.isInteger(Number(l.quantity))&&Number(l.quantity)>=0&&Number(l.quantity)<=10000000)&&total>0&&total<=10000000;
- if(!editing)return <button type="button" onClick={()=>setEditing(true)}>Modificar cantidades</button>;
+ if(!editing)return <button className="fullQuantityButton" type="button" onClick={()=>setEditing(true)}>Modificar</button>;
  return <form className="formGrid" onSubmit={async e=>{e.preventDefault();if(lock.current||disabled)return;lock.current=true;setBusy(true);setError('');try{
  const response=await fetch('/api/full-workflow',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),action:'finalCount',payload:{orderId,previousRevision:revision,lines:lines.map(l=>({productId:l.productId,quantity:Number(l.quantity)})),reason:reason.trim()||'Conteo global del FULL'}})});
  const result=await response.json();if(!response.ok)throw Error(result.error||'No se pudo guardar.');setEditing(false);startRefresh(()=>router.refresh());
