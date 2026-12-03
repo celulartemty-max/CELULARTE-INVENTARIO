@@ -16,7 +16,7 @@ export type ReceiptDestination = {
     destination: string; boxes: number; arrived: number; counted: number; can_open: boolean;
 };
 export type ReceiptOverview = {
-    id: string; reference: string; arrival_date: string; created_at?: string; pending_count?:boolean; total_boxes: number; status: string;
+    id: string; reference: string; arrival_date: string; created_at?: string; pending_count?:boolean; fully_registered?:boolean; total_boxes: number; status: string;
     origin: string; arrived: number; counted: number | null; can_open: boolean;
     destinations: ReceiptDestination[]; can_delete?:boolean; search_products?:string[];
 };
@@ -28,6 +28,8 @@ export async function receivingOverview(u: SessionUser): Promise<ReceiptOverview
         // Shared reception visibility does not include freight or grant POS actions.
         // EXISTS cannot multiply physical cartons.
         const receipts = (await c.query(`SELECT s.id::text,s.reference,s.arrival_date::text,s.created_at::text,s.total_boxes,s.status,(${receiptPendingSql}) pending_count,origin.name origin,
+            (count(b.id) FILTER(WHERE o.voided_at IS NULL)+COALESCE((SELECT sum(f.carton_count) FROM receiving_foreign_cartons f WHERE f.session_id=s.id AND f.voided_at IS NULL),0)>=s.total_boxes
+             AND count(b.id) FILTER(WHERE o.voided_at IS NULL AND (b.counted_at IS NULL OR NOT EXISTS(SELECT 1 FROM receiving_origin_registrations rr WHERE rr.carton_id=b.id) AND NOT EXISTS(SELECT 1 FROM receiving_destination_registrations dr WHERE dr.carton_id=b.id) OR EXISTS(SELECT 1 FROM receiving_registered_recounts rc WHERE rc.carton_id=b.id AND rc.registered_at IS NULL)))=0) fully_registered,
             ($1::uuid[] IS NULL OR s.branch_id=ANY($1::uuid[])) can_open,(${emptyReceiptSql}) can_delete,
             count(b.id)::int + COALESCE((SELECT sum(f.carton_count) FROM receiving_foreign_cartons f WHERE f.session_id=s.id AND f.voided_at IS NULL),0)::int arrived,
             CASE WHEN $1::uuid[] IS NULL OR s.branch_id=ANY($1::uuid[]) THEN count(b.counted_at)::int ELSE NULL END counted
