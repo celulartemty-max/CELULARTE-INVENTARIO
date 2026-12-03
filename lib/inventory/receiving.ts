@@ -186,6 +186,20 @@ export async function receivingAction(u: SessionUser, b: Record<string, unknown>
             await audit(c, u, s.branch_id, 'RECEIVING_FOREIGN_SAVED', { sessionId, recordId, previous: before, ...x });
             return { ok: true };
         }
+        if(b.action==='resizeOrder'){
+            await receivingAccess(u,true);
+            const orderId=id.parse(b.orderId),total=z.number().int().min(1).max(1000).parse(b.total);
+            const order=(await c.query('SELECT o.id FROM receiving_orders o WHERE o.id=$1 AND o.branch_id=$2 AND o.voided_at IS NULL AND EXISTS(SELECT 1 FROM receiving_cartons b WHERE b.order_id=o.id AND b.session_id=$3) FOR UPDATE',[orderId,s.branch_id,sessionId])).rows[0];
+            if(!order)throw new Error('Pedido no disponible en esta recepción.');
+            const boxes=(await c.query('SELECT id,carton_number,session_id,counted_at,EXISTS(SELECT 1 FROM receiving_items i WHERE i.carton_id=b.id) has_items FROM receiving_cartons b WHERE order_id=$1 FOR UPDATE OF b',[orderId])).rows;
+            if(boxes.some(b=>!/^\d+$/.test(b.carton_number)||String(Number(b.carton_number))!==b.carton_number||Number(b.carton_number)<1))throw new Error('El pedido tiene numeración especial; requiere revisión.');
+            const remove=boxes.filter(b=>Number(b.carton_number)>total);
+            if(remove.some(b=>b.session_id||b.counted_at||b.has_items))throw new Error('No puedes eliminar cajas recibidas, contadas o con contenido de packing.');
+            if(remove.length)await c.query('DELETE FROM receiving_cartons WHERE id=ANY($1::uuid[])',[remove.map(b=>b.id)]);
+            await c.query('INSERT INTO receiving_cartons(order_id,carton_number) SELECT $1,n::text FROM generate_series(1,$2::int) n WHERE NOT EXISTS(SELECT 1 FROM receiving_cartons b WHERE b.order_id=$1 AND b.carton_number=n::text)',[orderId,total]);
+            await audit(c,u,s.branch_id,'RECEIVING_ORDER_RESIZED',{orderId,previous:boxes.length,total});
+            return {ok:true};
+        }
         if (b.action === 'editOrder') {
             await receivingAccess(u,true);
             const orderId=id.parse(b.orderId),marking=shippingMarkSchema.parse(b.marking),supplier=z.string().trim().max(160).parse(b.supplier??'');
