@@ -9,7 +9,10 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  const [reason,setReason]=useState(''),[editing,setEditing]=useState(revision===0),disabled=busy||refreshing;
  const total=lines.reduce((n,l)=>n+(Number(l.quantity)||0),0);
  const plazaTotal=plaza.reduce((n,l)=>n+l.quantity,0);
- const trevinoTotal=total-plazaTotal;
+ const productIds=[...new Set([...plaza.map(l=>l.productId),...lines.map(l=>l.productId).filter(Boolean)])];
+ const differences=productIds.map(id=>lines.filter(l=>l.productId===id).reduce((n,l)=>n+(Number(l.quantity)||0),0)-plaza.filter(l=>l.productId===id).reduce((n,l)=>n+l.quantity,0));
+ const trevinoTotal=differences.reduce((n,d)=>n+Math.max(0,d),0);
+ const surplus=differences.reduce((n,d)=>n+Math.max(0,-d),0);
  const valid=lines.every(l=>l.productId&&l.quantity!==''&&Number.isInteger(Number(l.quantity))&&Number(l.quantity)>=0&&Number(l.quantity)<=10000000)&&total>0&&total<=10000000;
  if(!editing)return <button type="button" onClick={()=>setEditing(true)}>Modificar cantidad del FULL</button>;
  return <form className="formGrid" onSubmit={async e=>{e.preventDefault();if(lock.current||disabled)return;lock.current=true;setBusy(true);setError('');try{
@@ -23,7 +26,7 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  {lines.length>1&&<button type="button" disabled={disabled} onClick={()=>setLines(lines.filter((_,k)=>k!==i))}>Quitar</button>}
  </div>)}
  {products.length>1&&<button type="button" disabled={disabled||lines.length>=500} onClick={()=>setLines([...lines,{productId:'',quantity:''}])}>+ Producto</button>}
- <div aria-live="polite" className="fullCountPreview"><strong>Treviño: {trevinoTotal.toLocaleString('es-MX')} piezas</strong><small>Total FULL {total.toLocaleString('es-MX')} − Plaza {plazaTotal.toLocaleString('es-MX')}</small></div>
+ <div aria-live="polite" className="fullCountPreview"><strong>Plaza del Audio: {plazaTotal.toLocaleString('es-MX')} piezas aportadas</strong><strong>Treviño: {trevinoTotal.toLocaleString('es-MX')} piezas aportadas</strong><small>Total FULL: {total.toLocaleString('es-MX')} piezas</small>{surplus>0&&<small>Entrada temporal en Treviño: {surplus.toLocaleString('es-MX')} piezas sobrantes de Plaza. Requieren devolución posterior.</small>}</div>
  {revision>0&&<label>Motivo del cambio<input required maxLength={500} value={reason} disabled={disabled} onChange={e=>setReason(e.target.value)}/></label>}
  <button disabled={disabled||!valid||(revision>0&&!reason.trim())}>{disabled?'Guardando…':'Guardar'}</button>
  {revision>0&&<button type="button" disabled={disabled} onClick={()=>setEditing(false)}>Cancelar</button>}
