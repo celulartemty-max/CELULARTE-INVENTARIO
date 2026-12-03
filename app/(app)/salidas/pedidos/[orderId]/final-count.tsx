@@ -26,7 +26,7 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  {lines.length>1&&<button type="button" disabled={disabled} onClick={()=>setLines(lines.filter((_,k)=>k!==i))}>Quitar</button>}
  </div>)}
  {products.length>1&&<button type="button" disabled={disabled||lines.length>=500} onClick={()=>setLines([...lines,{productId:'',quantity:''}])}>+ Producto</button>}
- <div aria-live="polite" className="fullCountPreview"><strong>Plaza del Audio: {plazaTotal.toLocaleString('es-MX')} piezas aportadas</strong><strong>Treviño: {trevinoTotal.toLocaleString('es-MX')} piezas aportadas</strong><small>Total FULL: {total.toLocaleString('es-MX')} piezas</small>{surplus>0&&<small>Entrada temporal en Treviño: {surplus.toLocaleString('es-MX')} piezas sobrantes de Plaza. Requieren devolución posterior.</small>}</div>
+ <div aria-live="polite" className="fullCountPreview"><strong>Plaza del Audio: {plazaTotal.toLocaleString('es-MX')} piezas aportadas</strong><strong>Treviño: {trevinoTotal.toLocaleString('es-MX')} piezas aportadas</strong><small>Total FULL: {total.toLocaleString('es-MX')} piezas</small>{surplus>0&&<small>Entrada en Treviño: {surplus.toLocaleString('es-MX')} piezas sobrantes de Plaza. Requieren devolución posterior.</small>}</div>
  {revision>0&&<label>Motivo del cambio<input required maxLength={500} value={reason} disabled={disabled} onChange={e=>setReason(e.target.value)}/></label>}
  <button disabled={disabled||!valid||(revision>0&&!reason.trim())}>{disabled?'Guardando…':'Guardar'}</button>
  {revision>0&&<button type="button" disabled={disabled} onClick={()=>setEditing(false)}>Cancelar</button>}
