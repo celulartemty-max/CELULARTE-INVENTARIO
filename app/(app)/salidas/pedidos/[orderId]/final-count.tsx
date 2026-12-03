@@ -14,7 +14,7 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  const trevinoTotal=differences.reduce((n,d)=>n+Math.max(0,d),0);
  const surplus=differences.reduce((n,d)=>n+Math.max(0,-d),0);
  const valid=lines.every(l=>l.productId&&l.quantity!==''&&Number.isInteger(Number(l.quantity))&&Number(l.quantity)>=0&&Number(l.quantity)<=10000000)&&total>0&&total<=10000000;
- if(!editing)return <button type="button" onClick={()=>setEditing(true)}>Modificar cantidad del FULL</button>;
+ if(!editing)return <button type="button" onClick={()=>setEditing(true)}>Modificar cantidades</button>;
  return <form className="formGrid" onSubmit={async e=>{e.preventDefault();if(lock.current||disabled)return;lock.current=true;setBusy(true);setError('');try{
  const response=await fetch('/api/full-workflow',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),action:'finalCount',payload:{orderId,previousRevision:revision,lines:lines.map(l=>({productId:l.productId,quantity:Number(l.quantity)})),reason:reason.trim()||'Conteo global del FULL'}})});
  const result=await response.json();if(!response.ok)throw Error(result.error||'No se pudo guardar.');setEditing(false);startRefresh(()=>router.refresh());
@@ -22,7 +22,8 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  <h2>Total del FULL</h2>
  {lines.map((line,i)=><div className="fullCountLine" key={i}>
  <label>Producto<select value={line.productId} required disabled={disabled} onChange={e=>setLines(lines.map((l,k)=>k===i?{...l,productId:e.target.value}:l))}><option value="">Selecciona…</option>{products.filter(p=>p.id===line.productId||!lines.some(l=>l.productId===p.id)).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
- <label>Total<input type="number" min={0} max={10000000} step={1} required inputMode="numeric" disabled={disabled} value={line.quantity} onChange={e=>setLines(lines.map((l,k)=>k===i?{...l,quantity:e.target.value}:l))}/></label>
+ <label>Total FULL<input type="number" min={0} max={10000000} step={1} required inputMode="numeric" disabled={disabled} value={line.quantity} onChange={e=>setLines(lines.map((l,k)=>k===i?{...l,quantity:e.target.value}:l))}/></label>
+ <label>Treviño (salida + / entrada −)<input type="number" step={1} disabled={disabled||!line.productId} value={line.quantity===''?'':Number(line.quantity)-plaza.filter(p=>p.productId===line.productId).reduce((n,p)=>n+p.quantity,0)} onChange={e=>{const base=plaza.filter(p=>p.productId===line.productId).reduce((n,p)=>n+p.quantity,0);setLines(lines.map((l,k)=>k===i?{...l,quantity:e.target.value===''?'':String(base+Number(e.target.value))}:l));}}/></label>
  {lines.length>1&&<button type="button" disabled={disabled} onClick={()=>setLines(lines.filter((_,k)=>k!==i))}>Quitar</button>}
  </div>)}
  {products.length>1&&<button type="button" disabled={disabled||lines.length>=500} onClick={()=>setLines([...lines,{productId:'',quantity:''}])}>+ Producto</button>}
