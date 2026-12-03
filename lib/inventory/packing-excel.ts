@@ -60,7 +60,8 @@ export function readPackingExcel(data:Buffer,sheetName?:string){
   if(values.some(v=>!empty(v))&&values.every(v=>empty(v)||(typeof v==='string'&&!/\d/.test(v)))&&!Object.entries(sheet).some(([address,cell])=>!address.startsWith('!')&&XLSX.utils.decode_cell(address).c===c&&cell.f))noteColumns.add(c);
  }
  for(const r of ['box','model','color','quantity','boxTotal','total','description'])if(roles.filter(x=>x===r).length>1)throw Error('Hay encabezados de control repetidos en el Excel. Revisa la tabla.');
- const boxCol=roles.indexOf('box'),modelCol=roles.indexOf('model'),colorCol=roles.indexOf('color'),qtyCol=roles.indexOf('quantity'),descriptionCol=roles.indexOf('description');
+ const boxCol=roles.indexOf('box'),modelCol=roles.indexOf('model'),colorCol=roles.indexOf('color'),descriptionCol=roles.indexOf('description');
+ let qtyCol=roles.indexOf('quantity');
  // Different brands may share a model code; distinguish them only when necessary.
  const brandCol=headers.findIndex(v=>['BRAND','MARCA'].includes(key(v)));
  const modelBrands=new Map<string,Set<string>>();
@@ -71,6 +72,10 @@ export function readPackingExcel(data:Buffer,sheetName?:string){
   modelBrands.get(m)!.add(b);
  }
  let totalCol=roles.indexOf('total'),boxTotalCol=roles.indexOf('boxTotal');
+ // A vertically merged Quantity in a wide color table is a carton subtotal.
+ if(qtyCol>=0&&colorCol<0&&descriptionCol<0&&totalCol<0&&boxTotalCol<0&&headers.some((v,c)=>!roles[c]&&label(v))&&(sheet['!merges']??[]).some(m=>m.s.c===qtyCol&&m.e.c===qtyCol&&m.s.r>header&&m.e.r>m.s.r)){
+  boxTotalCol=qtyCol;qtyCol=-1;
+ }
  // Common supplier layout: Quantity is per model, Total is per carton.
  // Accept this only when every row, carton and overall control reconciles below.
  if(qtyCol>=0&&totalCol>=0){if(boxTotalCol>=0)throw Error('Hay tres columnas de cantidad/total. Identifica Quantity y un solo total por caja.');boxTotalCol=totalCol;totalCol=-1;}
