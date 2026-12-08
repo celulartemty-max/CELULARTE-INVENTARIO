@@ -9,7 +9,7 @@ import RegistrationQueue from '../../../registros/registration-queue';
 import {finalCountView} from '@/lib/inventory/full-final-count';
 import {registrationPending} from '@/lib/inventory/system-registration';
 import {fullReviewData} from '@/lib/inventory/full-review';
-import {AdjustTarget,ShippingAction} from '../workflow-controls';
+import {AdjustTarget,ShippingAction,DeletePendingOrder} from '../workflow-controls';
 import { requireUser,getAuthorizedBranchIds,hasModulePermission } from '@/lib/auth/authorization';
 import { fullOrderRows,fullOrderProducts,fullOrderStatus } from '@/lib/inventory/full-orders';
 export default async function Page({params}:{params:Promise<{orderId:string}>}){
@@ -42,6 +42,7 @@ export default async function Page({params}:{params:Promise<{orderId:string}>}){
   {final&&!final.stale&&pending.length>0&&<RegistrationQueue rows={pending} compact buttonLabel="Registrar en sistema"/>}
   {!order.shipped_at&&review.canReview&&<ShippingAction orderId={orderId}/>}
   {order.shipped_at&&<p>Enviado por {order.shipped_by_name||'Usuario'} · {new Intl.DateTimeFormat('es-MX',{timeZone:'America/Monterrey',dateStyle:'short',timeStyle:'short'}).format(new Date(order.shipped_at))}</p>}
+  {user.role==='MASTER'&&!order.shipped_at&&<DeletePendingOrder orderId={orderId}/>}
   <details className="fullOrderDetails"><summary>Ver detalles</summary>
    {review.summary.sent>0&&<p>Plaza envió {review.summary.sent} · Correctas {review.summary.accepted} · Separadas para devolver {review.summary.rejected}</p>}
    {user.role==='MASTER'&&<AdjustTarget orderId={orderId} expected={expected}/>}
