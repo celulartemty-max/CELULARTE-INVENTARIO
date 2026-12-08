@@ -66,3 +66,27 @@ export function fullOrderStatus(rows:FullExit[]) {
  if(rows.some(r=>['CLOSED','PENDING_POS','POS_CORRECTION_PENDING'].includes(r.status)))return 'Pendiente de registro';
  return rows.some(r=>r.pieces>0)?'En preparación':'Pendiente';
 }
+
+export async function deletePendingFull(user:SessionUser,raw:unknown){
+ await requireFullAccess(user);if(user.role!=='MASTER')throw Error('Solo Máster puede eliminar pedidos.');
+ const {orderId}=z.object({orderId:z.string().uuid()}).strict().parse(raw);
+ return withTransaction(async c=>{
+  const o=(await c.query('SELECT * FROM full_orders WHERE id=$1 FOR UPDATE',[orderId])).rows[0];
+  if(!o||o.shipped_at)throw Error('Pedido no disponible o ya enviado.');
+  const parts=(await c.query('SELECT m.* FROM full_order_exits x JOIN inventory_movements m ON m.id=x.movement_id WHERE x.order_id=$1 ORDER BY m.id FOR UPDATE OF m,x',[orderId])).rows;
+  if(!parts.length)throw Error('Pedido sin salidas.');
+  const ids=parts.map(p=>p.id);
+  if(parts.some(p=>p.pos_registered_at||!['DRAFT','CLOSED','PENDING_POS','CANCELLED'].includes(p.status)))throw Error('Hay movimientos registrados o en corrección.');
+  const blocked=(await c.query(`SELECT 1 WHERE EXISTS(SELECT 1 FROM pos_registration_events WHERE movement_id=ANY($2::uuid[])) OR EXISTS(SELECT 1 FROM full_exit_reviews WHERE order_id=$1) OR EXISTS(SELECT 1 FROM full_final_count_lines WHERE order_id=$1 AND registered_delta<>0) OR EXISTS(SELECT 1 FROM audit_events WHERE action='FULL_ADJUSTMENT_REGISTERED' AND new_value->>'orderId'=$1::text)`,[orderId,ids])).rows;
+  if(blocked.length)throw Error('Hay registros o revisiones de inventario asociados. No se puede eliminar.');
+  const final=(await c.query('SELECT * FROM full_final_counts WHERE order_id=$1',[orderId])).rows;
+  const lines=(await c.query('SELECT * FROM full_final_count_lines WHERE order_id=$1',[orderId])).rows;
+  await c.query("INSERT INTO audit_events(user_id,action,previous_value,new_value) VALUES($1,'FULL_ORDER_DELETED',$2::jsonb,$3::jsonb)",[user.id,JSON.stringify({order:o,parts,final,lines}),JSON.stringify({orderId})]);
+  await c.query("UPDATE inventory_movements SET status='CANCELLED',updated_at=now() WHERE id=ANY($1::uuid[])",[ids]);
+  await c.query('DELETE FROM full_final_count_lines WHERE order_id=$1',[orderId]);
+  await c.query('DELETE FROM full_final_counts WHERE order_id=$1',[orderId]);
+  await c.query('DELETE FROM full_order_exits WHERE order_id=$1',[orderId]);
+  await c.query('DELETE FROM full_orders WHERE id=$1',[orderId]);
+  return {ok:true};
+ });
+}
