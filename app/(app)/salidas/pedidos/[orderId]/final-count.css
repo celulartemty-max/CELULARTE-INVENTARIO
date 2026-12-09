@@ -5,3 +5,5 @@
 .fullOrderDetail .formGrid [role=alert]{background:#fff1f2;color:#a32626;border-radius:10px;padding:12px}
 .fullOrderDetail .formGrid small{line-height:1.5;color:#64748b}
 .fullOrderDetail .formGrid button:disabled{opacity:.55;cursor:wait}
+
+.fullFinishPanel{display:grid;gap:16px;margin-top:16px;padding:20px}.fullFinishPanel h2{margin:0;font-size:1.15rem}.fullFinishBranch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #e2e8f0;flex-wrap:wrap}.fullFinishBranch small{display:block;color:#64748b;margin-top:4px}.fullFinishBranch button{background:white;border:1px solid #cbd5e1;color:#334155;padding:10px 14px}.fullFinishPrimary button{width:100%;background:#1759ba;color:white;padding:14px;border-radius:10px}.fullFinishDanger{border-top:1px solid #e2e8f0;padding-top:8px}.fullFinishDanger>div{margin-top:0!important}.fullFinishDanger button{background:transparent!important;font-size:.9rem;padding:8px 0;text-decoration:underline;text-underline-offset:3px}.fullFinishPanel p[role=alert]{color:#b91c1c;font-size:.9rem}
