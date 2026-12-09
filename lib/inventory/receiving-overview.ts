@@ -1,4 +1,3 @@
-import {receiptPendingSql} from './receipt-pending';
 const emptyReceiptSql=`s.status='DRAFT'
  AND NOT EXISTS(SELECT 1 FROM receiving_cartons b WHERE b.session_id=s.id)
  AND NOT EXISTS(SELECT 1 FROM receiving_foreign_cartons f WHERE f.session_id=s.id)
@@ -27,14 +26,14 @@ export async function receivingOverview(u: SessionUser): Promise<ReceiptOverview
     return withTransaction(async c => {
         // Shared reception visibility does not include freight or grant POS actions.
         // EXISTS cannot multiply physical cartons.
-        const receipts = (await c.query(`SELECT s.id::text,s.reference,s.arrival_date::text,s.created_at::text,s.total_boxes,s.status,(${receiptPendingSql}) pending_count,origin.name origin,
+        const receipts = (await c.query(`SELECT s.id::text,s.reference,s.arrival_date::text,s.created_at::text,s.total_boxes,s.status,(s.total_boxes > count(b.id) FILTER(WHERE o.voided_at IS NULL)+COALESCE((SELECT sum(f.carton_count) FROM receiving_foreign_cartons f WHERE f.session_id=s.id AND f.voided_at IS NULL),0) OR count(b.id) FILTER(WHERE o.voided_at IS NULL AND dest.name IN ('Treviño','Plaza del Audio') AND b.counted_at IS NULL)>0) pending_count,origin.name origin,
             (count(b.id) FILTER(WHERE o.voided_at IS NULL)+COALESCE((SELECT sum(f.carton_count) FROM receiving_foreign_cartons f WHERE f.session_id=s.id AND f.voided_at IS NULL),0)>=s.total_boxes
-             AND count(b.id) FILTER(WHERE o.voided_at IS NULL AND (b.counted_at IS NULL OR NOT EXISTS(SELECT 1 FROM receiving_origin_registrations rr WHERE rr.carton_id=b.id) AND NOT EXISTS(SELECT 1 FROM receiving_destination_registrations dr WHERE dr.carton_id=b.id) OR EXISTS(SELECT 1 FROM receiving_registered_recounts rc WHERE rc.carton_id=b.id AND rc.registered_at IS NULL)))=0) fully_registered,
+             AND count(b.id) FILTER(WHERE o.voided_at IS NULL AND dest.name IN ('Treviño','Plaza del Audio') AND (b.counted_at IS NULL OR NOT EXISTS(SELECT 1 FROM receiving_origin_registrations rr WHERE rr.carton_id=b.id) AND NOT EXISTS(SELECT 1 FROM receiving_destination_registrations dr WHERE dr.carton_id=b.id) OR EXISTS(SELECT 1 FROM receiving_registered_recounts rc WHERE rc.carton_id=b.id AND rc.registered_at IS NULL)))=0) fully_registered,
             ($1::uuid[] IS NULL OR s.branch_id=ANY($1::uuid[])) can_open,(${emptyReceiptSql}) can_delete,
-            count(b.id)::int + COALESCE((SELECT sum(f.carton_count) FROM receiving_foreign_cartons f WHERE f.session_id=s.id AND f.voided_at IS NULL),0)::int arrived,
+            count(b.id) FILTER(WHERE o.voided_at IS NULL)::int + COALESCE((SELECT sum(f.carton_count) FROM receiving_foreign_cartons f WHERE f.session_id=s.id AND f.voided_at IS NULL),0)::int arrived,
             CASE WHEN $1::uuid[] IS NULL OR s.branch_id=ANY($1::uuid[]) THEN count(b.counted_at)::int ELSE NULL END counted
             FROM receiving_sessions s JOIN branches origin ON origin.id=s.branch_id
-            LEFT JOIN receiving_cartons b ON b.session_id=s.id LEFT JOIN receiving_orders o ON o.id=b.order_id
+            LEFT JOIN receiving_cartons b ON b.session_id=s.id LEFT JOIN receiving_orders o ON o.id=b.order_id LEFT JOIN branches dest ON dest.id=o.destination_branch_id
             WHERE $1::uuid[] IS NULL OR s.branch_id=ANY($1::uuid[]) OR EXISTS(
                 SELECT 1 FROM receiving_cartons own_box JOIN receiving_orders own_order ON own_order.id=own_box.order_id
                 WHERE own_box.session_id=s.id AND own_order.destination_branch_id<>s.branch_id AND own_order.destination_branch_id=ANY($1::uuid[]))
