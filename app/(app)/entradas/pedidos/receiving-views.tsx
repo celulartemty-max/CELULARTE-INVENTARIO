@@ -13,7 +13,7 @@ const PAGE_SIZE=50;
 export default function ReceivingViews({rows,orders}:{rows:ReceiptOverview[];orders:OrderResult[]}){
  const params=useSearchParams();
  const [view,setView]=useState<'receipts'|'orders'>(params.get('view')==='orders'?'orders':'receipts');
- const [tab,setTab]=useState<'active'|'registered'>(params.get('tab')==='registered'?'registered':'active');
+ const [tab,setTab]=useState<'active'|'counted'|'registered'>(params.get('tab')==='registered'?'registered':params.get('tab')==='counted'?'counted':'active');
  const [query,setQuery]=useState(params.get('q')??'');
  const [page,setPage]=useState(Math.max(1,Number(params.get('page'))||1));
  const grouped=useMemo(()=>{
@@ -36,7 +36,7 @@ export default function ReceivingViews({rows,orders}:{rows:ReceiptOverview[];ord
  },[grouped,query,tab]);
  const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));
  const visible=filtered.slice((Math.min(page,pages)-1)*PAGE_SIZE,Math.min(page,pages)*PAGE_SIZE);
- const syncUrl=(next:{view?:'receipts'|'orders';tab?:'active'|'registered';q?:string;page?:number})=>{
+ const syncUrl=(next:{view?:'receipts'|'orders';tab?:'active'|'counted'|'registered';q?:string;page?:number})=>{
   const params=new URLSearchParams(window.location.search);
   const nextView=next.view??view;
   params.set('view',nextView);
@@ -46,12 +46,12 @@ export default function ReceivingViews({rows,orders}:{rows:ReceiptOverview[];ord
   params.set('page',String(next.page??page));
   window.history.replaceState(window.history.state,'',window.location.pathname+'?'+params.toString());
  };
- const switchTab=(next:'active'|'registered')=>{setTab(next);setPage(1);syncUrl({tab:next,page:1});};
- const switchView=(next:'receipts'|'orders')=>{setView(next);syncUrl({view:next});};
+ const switchTab=(next:'active'|'counted'|'registered')=>{setTab(next);setPage(1);syncUrl({tab:next,page:1});};
+ const switchView=(next:'receipts'|'orders')=>{setView(next);if(next==='orders'&&tab==='counted'){setTab('active');setPage(1);syncUrl({view:next,tab:'active',page:1});}else syncUrl({view:next});};
  const changeQuery=(next:string)=>{setQuery(next);setPage(1);syncUrl({q:next,page:1});};
  const changePage=(next:number)=>{setPage(next);syncUrl({page:next});};
  return <><div className="receivingViewTabs" role="group" aria-label="Vista de entradas"><button type="button" aria-pressed={view==='receipts'} className={view==='receipts'?'active':''} onClick={()=>switchView('receipts')}>📦 Recepciones</button><button type="button" aria-pressed={view==='orders'} className={view==='orders'?'active':''} onClick={()=>switchView('orders')}>🗂️ Pedidos</button></div>
- {view==='receipts'?<><div className="receivingOrderStatusTabs" role="group" aria-label="Estado de embarques"><button type="button" aria-pressed={tab==='active'} onClick={()=>switchTab('active')}>Embarques</button><button type="button" aria-pressed={tab==='registered'} onClick={()=>switchTab('registered')}>Embarques registrados</button></div><ReceivingSearch rows={rows.filter(r=>(tab==='registered')===!!r.fully_registered)}/></>:<>
+ {view==='receipts'?<><div className="receivingOrderStatusTabs" role="group" aria-label="Estado de embarques"><button type="button" aria-pressed={tab==='active'} onClick={()=>switchTab('active')}>Pendientes</button><button type="button" aria-pressed={tab==='counted'} onClick={()=>switchTab('counted')}>Contados</button><button type="button" aria-pressed={tab==='registered'} onClick={()=>switchTab('registered')}>Registrados</button></div><ReceivingSearch rows={rows.filter(r=>tab==='registered'?!!r.fully_registered:!r.fully_registered&&(tab==='counted'?!r.pending_count&&r.arrived>=r.total_boxes:!!r.pending_count||r.arrived<r.total_boxes))}/></>:<>
  <div className="receivingListHeader"><h2>Pedidos por producto</h2><span className="receivingMuted">{filtered.length} pedidos</span></div>
  <div className="receivingOrderStatusTabs" role="group" aria-label="Estado de registro"><button type="button" aria-pressed={tab==='active'} onClick={()=>switchTab('active')}>Activos</button><button type="button" aria-pressed={tab==='registered'} onClick={()=>switchTab('registered')}>Registrados</button></div>
  <div className="receivingProductSearch"><label htmlFor="receiving-order-search">Buscar producto, pedido o caja</label><input id="receiving-order-search" type="search" value={query} onChange={e=>changeQuery(e.target.value)} placeholder="Ej. Combo Case, JAPS, Caja 6…" autoComplete="off"/></div>
