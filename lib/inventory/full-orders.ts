@@ -20,7 +20,7 @@ export async function createFullOrder(user:SessionUser,raw:unknown) {
  return withTransaction(async c=>{
   const branches=body.branchIds?await c.query(`SELECT id::text FROM branches WHERE id=ANY($1::uuid[]) AND status::text='ACTIVE' AND name IN ('Treviño','Plaza del Audio') ORDER BY id FOR SHARE`,[body.branchIds]):await c.query(`SELECT id::text FROM branches WHERE status::text='ACTIVE' AND name IN ('Treviño','Plaza del Audio') ORDER BY id FOR SHARE`);
   if(branches.rows.length!==(body.branchIds?.length??2))throw Error('Selecciona únicamente Plaza del Audio o Treviño activas.');
-  const existing=await c.query('SELECT id FROM full_orders WHERE ltrim(btrim(reference), '#')=$1',[body.reference]);
+  const existing=await c.query(`SELECT id FROM full_orders WHERE ltrim(btrim(reference), '#')=$1`,[body.reference]);
   if(existing.rows.length)throw Error('Ya existe un pedido con ese número de Mercado Libre.');
   const order=await c.query<{id:string}>(`INSERT INTO full_orders(reference,title,expected_pieces,created_by) VALUES($1,$2,$3,$4) RETURNING id::text`,[body.reference,body.title,body.expectedPieces,user.id]);
   const id=order.rows[0].id;
