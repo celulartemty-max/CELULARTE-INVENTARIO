@@ -40,8 +40,8 @@ export default async function Page({params,searchParams}:{params:Promise<{orderI
   </section>}
  </div>;
  return <div className="fullWorkspace fullOrderDetail">
-  <Link href="/salidas/pedidos">← Pedidos</Link>
-  <header className="fullOrderHeading"><small>FULL #{order.reference}</small><h1>{order.title}</h1>{user.role==='MASTER'&&<><EditName id={orderId} title={order.title}/>{!order.shipped_at&&<DeletePendingOrder orderId={orderId}/>}</>}<span className="fullOrderBadge">{fullOrderStatus(rows)}</span></header>
+  <Link className="fullQuantityButton" style={{alignSelf:"flex-start",display:"inline-flex",width:"fit-content"}} href="/salidas/pedidos">← Pedidos</Link>
+  <header className="fullOrderHeading"><small>FULL #{order.reference}</small><div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}><h1 style={{margin:0}}>{order.title}</h1>{user.role==='MASTER'&&<EditName id={orderId} title={order.title}/>}</div><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginTop:8}}><span className="fullOrderBadge">{fullOrderStatus(rows)}</span>{user.role==='MASTER'&&!order.shipped_at&&<DeletePendingOrder orderId={orderId}/>}</div></header>
   {user.role==='MASTER'&&<section className="fullOrderTotal" aria-label="Total del pedido"><strong>{total.toLocaleString('es-MX')}{expected!==null?` / ${expected.toLocaleString('es-MX')}`:''} <span>piezas</span></strong>{difference!==null&&<small>{difference===0?'✓ Total completo':difference<0?`Faltan ${(-difference).toLocaleString('es-MX')}`:`${difference.toLocaleString('es-MX')} de más`}</small>}</section>}
   <div className="fullOrderBranches">{rows.filter(r=>!final||r.branch!=='Treviño').map(r=><section className="card fullOrderBranch" key={r.movement_id}>
    {editableIds.includes(r.movement_id)&&r.status==='DRAFT'?<AddProduct branchName={r.branch} movementId={r.movement_id} products={catalog.map(p=>({id:String(p.id),name:String(p.name)}))}/>:<div className="fullOrderBranchTop"><h2>{r.branch}</h2></div>}
