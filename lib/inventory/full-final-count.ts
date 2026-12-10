@@ -41,7 +41,7 @@ export async function saveFinalCount(u:SessionUser,raw:unknown,requestId:string)
   const o=(await c.query<{shipped_at:string|null}>('SELECT shipped_at FROM full_orders WHERE id=$1 FOR UPDATE',[d.orderId])).rows[0];if(!o||o.shipped_at)throw Error('El FULL ya se envió o no está disponible.');
   const before=await readFinalCount(c,d.orderId);if((before?.revision??0)!==d.previousRevision)throw Error('El conteo cambió. Actualiza antes de guardar.');
   // Never silently replace legacy Treviño captures, especially registered exits.
-  const legacy=(await c.query(`SELECT 1 FROM full_order_exits x JOIN inventory_movements m ON m.id=x.movement_id WHERE x.order_id=$1 AND x.branch_id=$2 AND (m.pos_registered_at IS NOT NULL OR EXISTS(SELECT 1 FROM exit_lines WHERE movement_id=m.id) OR (x.waived_at IS NULL AND m.status::text<>'DRAFT')) LIMIT 1`,[d.orderId,branch])).rows;
+  const legacy=(await c.query(`SELECT 1 FROM full_order_exits x JOIN inventory_movements m ON m.id=x.movement_id WHERE x.order_id=$1 AND x.branch_id=$2 AND (m.pos_registered_at IS NOT NULL OR (x.waived_at IS NULL AND m.status::text<>'DRAFT')) LIMIT 1`,[d.orderId,branch])).rows;
   if(legacy.length)throw Error('Treviño ya tiene una salida capturada con el flujo anterior. Se requiere revisar esa salida antes de generar otro ajuste.');
   const plaza=(await c.query<Plaza>(plazaSnapshotSql,[d.orderId])).rows;
   if(plaza.some(p=>p.waived_at?p.lines.length>0||p.status!=='CANCELLED':p.status==='DRAFT'&&p.lines.length===0?false:!['CLOSED','PENDING_POS','POS_REGISTERED','POS_RECONCILED','POS_CORRECTION_PENDING'].includes(p.status)))throw Error('Plaza tiene una aportación pendiente de terminar. Revísala antes de guardar el total.');
@@ -54,6 +54,11 @@ export async function saveFinalCount(u:SessionUser,raw:unknown,requestId:string)
   const revision=d.previousRevision+1;
   await c.query(`INSERT INTO full_final_counts(order_id,branch_id,revision,total,plaza_snapshot,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT(order_id) DO UPDATE SET revision=excluded.revision,total=excluded.total,plaza_snapshot=excluded.plaza_snapshot,updated_at=now()`,[d.orderId,branch,revision,total,JSON.stringify(plaza),u.id]);
   for(const product of products)await c.query(`INSERT INTO full_final_count_lines(order_id,product_id,final_quantity,plaza_quantity) VALUES($1,$2,$3,$4) ON CONFLICT(order_id,product_id) DO UPDATE SET final_quantity=excluded.final_quantity,plaza_quantity=excluded.plaza_quantity`,[d.orderId,product,finals.get(product)??0,base.get(product)??0]);
+  const drafts=(await c.query<{id:string}>("SELECT m.id::text FROM full_order_exits x JOIN inventory_movements m ON m.id=x.movement_id WHERE x.order_id=$1 AND x.branch_id=$2 AND m.status='DRAFT' AND m.pos_registered_at IS NULL FOR UPDATE OF m",[d.orderId,branch])).rows;
+  for(const draft of drafts){
+   const old=(await c.query('SELECT * FROM exit_lines WHERE movement_id=$1',[draft.id])).rows;
+   if(old.length){await c.query("INSERT INTO audit_events(user_id,branch_id,movement_id,action,previous_value,new_value) VALUES($1,$2,$3,'FULL_DRAFT_SUPERSEDED',$4::jsonb,$5::jsonb)",[u.id,branch,draft.id,JSON.stringify(old),JSON.stringify({orderId:d.orderId,revision})]);await c.query('DELETE FROM exit_lines WHERE movement_id=$1',[draft.id]);}
+  }
   await c.query(`INSERT INTO audit_events(user_id,branch_id,action,previous_value,new_value) VALUES($1,$2,'FULL_FINAL_COUNT_SAVED',$3::jsonb,$4::jsonb)`,[u.id,branch,JSON.stringify(before),JSON.stringify({...d,revision,total,plaza})]);
   return {revision,total};
  });
