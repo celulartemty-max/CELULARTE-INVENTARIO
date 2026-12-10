@@ -5,7 +5,8 @@ type Style={id:string;name:string};
 type Line={productId:string;quantity:number};
 export default function FinalCount({orderId,revision,initial,products,plaza}:{orderId:string;revision:number;initial:Line[];products:Style[];plaza:Line[]}){
  const router=useRouter(),lock=useRef(false),[busy,setBusy]=useState(false),[refreshing,startRefresh]=useTransition(),[error,setError]=useState('');
- const [lines,setLines]=useState<{productId:string;quantity:string}[]>(initial.length?initial.map(l=>({...l,quantity:String(l.quantity)})):[{productId:plaza.length===1?plaza[0].productId:'',quantity:''}]);
+ const [lines,setLines]=useState<{productId:string;quantity:string}[]>(initial.length?initial.map(l=>({...l,quantity:String(l.quantity)})):[]);
+ const [adding,setAdding]=useState(false);
  const [reason,setReason]=useState(''),[editing,setEditing]=useState(revision===0),disabled=busy||refreshing;
  const total=lines.reduce((n,l)=>n+(Number(l.quantity)||0),0);
  const plazaTotal=plaza.reduce((n,l)=>n+l.quantity,0);
@@ -19,15 +20,20 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  const response=await fetch('/api/full-workflow',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),action:'finalCount',payload:{orderId,previousRevision:revision,lines:lines.map(l=>({productId:l.productId,quantity:Number(l.quantity)})),reason:reason.trim()||'Conteo global del FULL'}})});
  const result=await response.json();if(!response.ok)throw Error(result.error||'No se pudo guardar.');setEditing(false);startRefresh(()=>router.refresh());
  }catch(e){setError(e instanceof Error?e.message:'No se pudo guardar.');}finally{lock.current=false;setBusy(false);}}}>
- <h2>Total del FULL</h2>
- {lines.map((line,i)=><div className="fullCountLine" key={i}>
- <label>Producto<select value={line.productId} required disabled={disabled} onChange={e=>setLines(lines.map((l,k)=>k===i?{...l,productId:e.target.value}:l))}><option value="">Selecciona…</option>{products.filter(p=>p.id===line.productId||!lines.some(l=>l.productId===p.id)).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
- <label>Total FULL<input type="number" min={0} max={10000000} step={1} required inputMode="numeric" disabled={disabled} value={line.quantity} onChange={e=>setLines(lines.map((l,k)=>k===i?{...l,quantity:e.target.value}:l))}/></label>
- <label>Treviño (salida + / entrada −)<input type="number" step={1} disabled={disabled||!line.productId} value={line.quantity===''?'':Number(line.quantity)-plaza.filter(p=>p.productId===line.productId).reduce((n,p)=>n+p.quantity,0)} onChange={e=>{const base=plaza.filter(p=>p.productId===line.productId).reduce((n,p)=>n+p.quantity,0);setLines(lines.map((l,k)=>k===i?{...l,quantity:e.target.value===''?'':String(base+Number(e.target.value))}:l));}}/></label>
- {lines.length>1&&<button type="button" disabled={disabled} onClick={()=>setLines(lines.filter((_,k)=>k!==i))}>Quitar</button>}
- </div>)}
- {products.length>1&&<button type="button" disabled={disabled||lines.length>=500} onClick={()=>setLines([...lines,{productId:'',quantity:''}])}>+ Producto</button>}
- <div aria-live="polite" className="fullCountPreview"><strong>Plaza del Audio: {plazaTotal.toLocaleString('es-MX')} piezas aportadas</strong><strong>Treviño: {trevinoTotal.toLocaleString('es-MX')} piezas aportadas</strong><small>Total FULL: {total.toLocaleString('es-MX')} piezas</small>{surplus>0&&<small>Entrada en Treviño: {surplus.toLocaleString('es-MX')} piezas sobrantes de Plaza. Requieren devolución posterior.</small>}</div>
+ <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}><h2>Total del FULL</h2><button type="button" disabled={disabled||lines.length>=500||lines.length>=products.length} onClick={()=>setAdding(!adding)} style={{width:'auto',padding:'8px 12px'}}>+ Producto</button></div>
+ {adding&&<label>Agregar producto<select value="" disabled={disabled} onChange={e=>{if(e.target.value){setLines([...lines,{productId:e.target.value,quantity:''}]);setAdding(false);}}}><option value="">Selecciona…</option>{products.filter(p=>!lines.some(l=>l.productId===p.id)).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+ <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 80px 32px',gap:8}}><small>Producto</small><small>Cantidad</small><span/></div>
+ {lines.map((line,i)=><div key={line.productId} style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 80px 32px',alignItems:'center',gap:8,padding:'8px 0',borderBottom:'1px solid #e5e7eb'}}>
+ <strong style={{overflowWrap:'anywhere',fontSize:14}}>{products.find(p=>p.id===line.productId)?.name||line.productId}</strong>
+ <input aria-label={'Cantidad de '+(products.find(p=>p.id===line.productId)?.name||line.productId)} type="number" min={0} max={10000000} step={1} required inputMode="numeric" disabled={disabled} value={line.quantity} onChange={e=>setLines(lines.map((l,k)=>k===i?{...l,quantity:e.target.value}:l))} style={{width:'100%',minWidth:0}}/>
+ <button type="button" aria-label="Quitar producto" disabled={disabled} onClick={()=>setLines(lines.filter((_,k)=>k!==i))} style={{padding:0,width:32,minWidth:0}}>×</button></div>)}
+ <div aria-live="polite" style={{display:'grid',gap:12,padding:14,borderRadius:12,background:'#f3f5f8',color:'#172033'}}>
+ <small>RESUMEN DE APORTACIONES</small>
+ <div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Plaza del Audio</span><strong>{plazaTotal.toLocaleString('es-MX')} pzas</strong></div>
+ <div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Treviño</span><strong>{valid?trevinoTotal.toLocaleString('es-MX'):'—'} pzas</strong></div>
+ {valid&&surplus>0&&<div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Piezas por devolver a Plaza</span><strong>{surplus.toLocaleString('es-MX')} pzas</strong></div>}
+ <div style={{display:'flex',justifyContent:'space-between',gap:8,borderTop:'1px solid #d5dbe5',paddingTop:12}}><strong>Total FULL</strong><strong style={{fontSize:22}}>{total.toLocaleString('es-MX')} pzas</strong></div>
+ </div>
  {revision>0&&<label>Motivo del cambio<input required maxLength={500} value={reason} disabled={disabled} onChange={e=>setReason(e.target.value)}/></label>}
  <button disabled={disabled||!valid||(revision>0&&!reason.trim())}>{disabled?'Guardando…':'Guardar'}</button>
  {revision>0&&<button type="button" disabled={disabled} onClick={()=>setEditing(false)}>Cancelar</button>}
