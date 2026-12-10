@@ -12,7 +12,7 @@ import {fullReviewData} from '@/lib/inventory/full-review';
 import {AdjustTarget,ShippingAction,DeletePendingOrder} from '../workflow-controls';
 import { requireUser,getAuthorizedBranchIds,hasModulePermission } from '@/lib/auth/authorization';
 import { fullOrderRows,fullOrderProducts,fullOrderStatus } from '@/lib/inventory/full-orders';
-export default async function Page({params}:{params:Promise<{orderId:string}>}){
+export default async function Page({params,searchParams}:{params:Promise<{orderId:string}>;searchParams:Promise<{close?:string}>}){
  const user=await requireUser(),{orderId}=await params,rows=await fullOrderRows(user,orderId);
  if(!rows.length)return <p>Pedido no disponible para tus sucursales.</p>;
  const [products,final,review,allowed,canRegister]=await Promise.all([fullOrderProducts(user,orderId),finalCountView(user,orderId),fullReviewData(user,orderId),getAuthorizedBranchIds(user),hasModulePermission(user,'REGISTRO_SISTEMA')]);
@@ -24,6 +24,20 @@ export default async function Page({params}:{params:Promise<{orderId:string}>}){
  const plaza=new Map<string,number>();for(const l of review.lines)if(l.product_id)plaza.set(l.product_id,(plaza.get(l.product_id)??0)+l.quantity);
  const initial=final?.lines.filter(l=>l.final_quantity>0).map(l=>({productId:l.product_id,quantity:l.final_quantity}))??[];
  const legacy=rows.some(r=>r.branch==='Treviño'&&(r.pieces>0||r.pos_registered_at));
+ const closing=(await searchParams).close==='1'&&!order.shipped_at&&review.canReview;
+ const detailHref='/salidas/pedidos/'+orderId;
+ const finishBranches=rows.filter(r=>!r.waived_at&&r.status==='DRAFT'&&r.pieces===0&&(allowed===null||allowed.includes(r.branch_id))&&!(final&&r.branch==='Treviño'&&final.lines.some(l=>l.final_quantity>(plaza.get(l.product_id)??0))));
+ if(closing)return <div className="fullWorkspace fullOrderDetail">
+  <Link href={detailHref}>← Volver al pedido</Link>
+  <header className="fullOrderHeading"><small>FULL #{order.reference}</small><h1>Cerrar envío</h1><p>{order.title}</p></header>
+  {!legacy&&<section className="card fullOrderBranch"><FinalCount key={final?.revision??0} orderId={orderId} revision={final?.revision??0} initial={initial} products={review.products} plaza={[...plaza].map(([productId,quantity])=>({productId,quantity}))}/>{final&&<p>Total FULL guardado: {final.total.toLocaleString('es-MX')} piezas{final.stale?' · Requiere revisión':''}</p>}</section>}
+  {legacy&&<p>Este pedido conserva una salida anterior de Treviño. No se generará otro ajuste para evitar duplicarlo.</p>}
+  <section className="card fullOrderBranch fullFinishPanel"><h2>Confirmación de sucursales</h2>
+  {finishBranches.map(r=><div className="fullFinishBranch" key={r.movement_id}><div><b>{r.branch}</b><small>Sin piezas capturadas</small></div><ShippingAction orderId={orderId} movementId={r.movement_id}/></div>)}
+  {final&&!final.stale&&pending.length>0&&<RegistrationQueue rows={pending} compact buttonLabel="Registrar en sistema"/>}
+  {(legacy||(final&&!final.stale))?<div className="fullFinishPrimary"><ShippingAction orderId={orderId}/></div>:<p>Guarda y confirma el Total FULL antes de cerrar el envío.</p>}
+  </section><Link href={detailHref}>Volver al pedido</Link>
+ </div>;
  return <div className="fullWorkspace fullOrderDetail">
   <Link href="/salidas/pedidos">← Pedidos</Link>
   <header className="fullOrderHeading"><small>FULL #{order.reference}</small><h1>{order.title}</h1>{user.role==='MASTER'&&<EditName id={orderId} title={order.title}/>}<span className="fullOrderBadge">{fullOrderStatus(rows)}</span></header>
@@ -35,13 +49,11 @@ export default async function Page({params}:{params:Promise<{orderId:string}>}){
   </section>)}
   {!rows.some(r=>r.branch==='Plaza del Audio')&&<section className="card fullOrderBranch"><div className="fullOrderBranchTop"><h2>Plaza del Audio</h2></div><small>Sin captura disponible para tus permisos.</small></section>}
   {!final&&!rows.some(r=>r.branch==='Treviño')&&<section className="card fullOrderBranch"><div className="fullOrderBranchTop"><h2>Treviño</h2></div><small>Sin captura disponible.</small></section>}
-  {final&&<section className="card fullOrderBranch"><div className="fullOrderBranchTop"><h2>Treviño</h2><strong>{final.lines.reduce((n,l)=>n+Math.max(0,l.final_quantity-(plaza.get(l.product_id)??0)),0).toLocaleString('es-MX')} <span>pzas</span></strong></div><div className="fullOrderBranchAction"><small>{final.stale?'Revisar cantidades':pending.length?'Pendiente de registro':'Conteo guardado'}</small>{!order.shipped_at&&review.canReview&&!legacy&&<FinalCount key={final.revision} orderId={orderId} revision={final.revision} initial={initial} products={review.products} plaza={[...plaza].map(([productId,quantity])=>({productId,quantity}))}/>}</div>{final.lines.filter(l=>l.final_quantity!==(plaza.get(l.product_id)??0)).map(l=>{const delta=l.final_quantity-(plaza.get(l.product_id)??0);return <p key={l.product_id}><b>{l.product}</b> · {delta===0?'Sin aportación':delta>0?`Salida de ${delta.toLocaleString('es-MX')} piezas`:`Entrada en Treviño: ${Math.abs(delta).toLocaleString('es-MX')} piezas`}</p>})}{final.stale?<p role="alert">Cantidades recalculadas. Confirma con Modificar y Guardar antes de registrar.</p>:null}</section>}
-  {!final&&!order.shipped_at&&review.canReview&&(legacy?<p>Este pedido conserva una salida anterior de Treviño. No se generará otro ajuste para evitar duplicarlo.</p>:<section className="card fullOrderBranch"><FinalCount key={0} orderId={orderId} revision={0} initial={initial} products={review.products} plaza={[...plaza].map(([productId,quantity])=>({productId,quantity}))}/></section>)}
+  {final&&<section className="card fullOrderBranch"><div className="fullOrderBranchTop"><h2>Treviño</h2><strong>{final.lines.reduce((n,l)=>n+Math.max(0,l.final_quantity-(plaza.get(l.product_id)??0)),0).toLocaleString('es-MX')} <span>pzas</span></strong></div><div className="fullOrderBranchAction"><small>{final.stale?'Revisar cantidades':pending.length?'Pendiente de registro':'Conteo guardado'}</small>{!order.shipped_at&&review.canReview&&!legacy&&<Link className="fullQuantityButton" href={detailHref+'?close=1'}>Modificar</Link>}</div>{final.lines.filter(l=>l.final_quantity!==(plaza.get(l.product_id)??0)).map(l=>{const delta=l.final_quantity-(plaza.get(l.product_id)??0);return <p key={l.product_id}><b>{l.product}</b> · {delta===0?'Sin aportación':delta>0?`Salida de ${delta.toLocaleString('es-MX')} piezas`:`Entrada en Treviño: ${Math.abs(delta).toLocaleString('es-MX')} piezas`}</p>})}{final.stale?<p role="alert">Cantidades recalculadas. Confirma con Modificar y Guardar antes de registrar.</p>:null}</section>}
+  
   </div>
-  {!order.shipped_at&&<section className="card fullOrderBranch fullFinishPanel"><h2>Finalizar pedido</h2>
-  {rows.filter(r=>!r.waived_at&&r.status==='DRAFT'&&r.pieces===0&&(allowed===null||allowed.includes(r.branch_id))&&!(final&&r.branch==='Treviño'&&final.lines.some(l=>l.final_quantity>(plaza.get(l.product_id)??0)))).map(r=><div className="fullFinishBranch" key={r.movement_id}><div><b>{r.branch}</b><small>Sin piezas capturadas</small></div><ShippingAction orderId={orderId} movementId={r.movement_id}/></div>)}
-  {final&&!final.stale&&pending.length>0&&<RegistrationQueue rows={pending} compact buttonLabel="Registrar en sistema"/>}
-  {review.canReview&&<div className="fullFinishPrimary"><ShippingAction orderId={orderId}/></div>}
+  {!order.shipped_at&&<section className="card fullOrderBranch fullFinishPanel">
+  {review.canReview?<Link className="fullQuantityButton" href={detailHref+'?close=1'}>Cerrar envío →</Link>:finishBranches.map(r=><div className="fullFinishBranch" key={r.movement_id}><div><b>{r.branch}</b><small>Sin piezas capturadas</small></div><ShippingAction orderId={orderId} movementId={r.movement_id}/></div>)}
   {user.role==='MASTER'&&<div className="fullFinishDanger"><DeletePendingOrder orderId={orderId}/></div>}
   </section>}
   {order.shipped_at&&<p>Enviado por {order.shipped_by_name||'Usuario'} · {new Intl.DateTimeFormat('es-MX',{timeZone:'America/Monterrey',dateStyle:'short',timeStyle:'short'}).format(new Date(order.shipped_at))}</p>}
