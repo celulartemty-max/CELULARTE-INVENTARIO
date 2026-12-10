@@ -23,8 +23,8 @@ export default async function Page({params,searchParams}:{params:Promise<{orderI
  const expected=order.expected_pieces,difference=expected===null?null:total-expected;
  const pending=canRegister?(await registrationPending(user)).filter(r=>r.kind==='FULL_ADJUSTMENT'&&r.id===orderId):[];
  const plaza=new Map<string,number>();for(const l of review.lines)if(l.product_id)plaza.set(l.product_id,(plaza.get(l.product_id)??0)+l.quantity);
- const initial=final?.lines.filter(l=>l.final_quantity>0).map(l=>({productId:l.product_id,quantity:l.final_quantity}))??[];
- const legacy=rows.some(r=>r.branch==='Treviño'&&(r.pieces>0||r.pos_registered_at));
+ const draftTotals=new Map(plaza);for(const l of editableLines)if(rows.some(r=>r.branch==='Treviño'&&r.status==='DRAFT'&&r.movement_id===l.movement_id))draftTotals.set(l.product_id,(draftTotals.get(l.product_id)??0)+l.quantity); const initial=final?.lines.filter(l=>l.final_quantity>0).map(l=>({productId:l.product_id,quantity:l.final_quantity}))??[...draftTotals].map(([productId,quantity])=>({productId,quantity}));
+ const legacy=rows.some(r=>r.branch==='Treviño'&&(r.pos_registered_at||(!r.waived_at&&r.status!=='DRAFT')));
  const closing=(await searchParams).close==='1'&&!order.shipped_at&&review.canReview;
  const detailHref='/salidas/pedidos/'+orderId;
  const finishBranches=rows.filter(r=>!r.waived_at&&r.status==='DRAFT'&&r.pieces===0&&(allowed===null||allowed.includes(r.branch_id))&&!(final&&r.branch==='Treviño'&&final.lines.some(l=>l.final_quantity>(plaza.get(l.product_id)??0))));
