@@ -1,7 +1,7 @@
 import '../../full-orders.css';
 import './final-count.css';
 import Link from 'next/link';
-import InlineQuantity from './inline-quantity';
+import InlineQuantity,{AddProduct} from './inline-quantity';
 import {sql} from '@/lib/db';
 import EditName from './edit-name';
 import FinalCount from './final-count';
@@ -18,6 +18,7 @@ export default async function Page({params,searchParams}:{params:Promise<{orderI
  const [products,final,review,allowed,canRegister]=await Promise.all([fullOrderProducts(user,orderId),finalCountView(user,orderId),fullReviewData(user,orderId),getAuthorizedBranchIds(user),hasModulePermission(user,'REGISTRO_SISTEMA')]);
  const editableIds=rows.filter(r=>!r.shipped_at&&!r.waived_at&&!r.pos_registered_at&&['DRAFT','CLOSED','PENDING_POS'].includes(r.status)&&(allowed===null||allowed.includes(r.branch_id))).map(r=>r.movement_id);
  const editableLines=editableIds.length?await sql`SELECT l.id::text,l.movement_id::text,l.product_id::text,p.name product,l.quantity::int FROM exit_lines l JOIN products p ON p.id=l.product_id WHERE l.movement_id=ANY(${editableIds}::uuid[]) AND NOT EXISTS(SELECT 1 FROM full_exit_reviews v WHERE v.movement_id=l.movement_id) ORDER BY p.name,l.id`:[];
+ const catalog=await sql`SELECT id::text,name FROM products WHERE status::text='ACTIVE' ORDER BY name`;
  const order=rows[0],total=final?.total??rows.reduce((n,r)=>n+(r.status==='CANCELLED'?0:r.pieces),0);
  const expected=order.expected_pieces,difference=expected===null?null:total-expected;
  const pending=canRegister?(await registrationPending(user)).filter(r=>r.kind==='FULL_ADJUSTMENT'&&r.id===orderId):[];
@@ -40,11 +41,11 @@ export default async function Page({params,searchParams}:{params:Promise<{orderI
  </div>;
  return <div className="fullWorkspace fullOrderDetail">
   <Link href="/salidas/pedidos">← Pedidos</Link>
-  <header className="fullOrderHeading"><small>FULL #{order.reference}</small><h1>{order.title}</h1>{user.role==='MASTER'&&<EditName id={orderId} title={order.title}/>}<span className="fullOrderBadge">{fullOrderStatus(rows)}</span></header>
+  <header className="fullOrderHeading"><small>FULL #{order.reference}</small><h1>{order.title}</h1>{user.role==='MASTER'&&<><EditName id={orderId} title={order.title}/>{!order.shipped_at&&<DeletePendingOrder orderId={orderId}/>}</>}<span className="fullOrderBadge">{fullOrderStatus(rows)}</span></header>
   {user.role==='MASTER'&&<section className="fullOrderTotal" aria-label="Total del pedido"><strong>{total.toLocaleString('es-MX')}{expected!==null?` / ${expected.toLocaleString('es-MX')}`:''} <span>piezas</span></strong>{difference!==null&&<small>{difference===0?'✓ Total completo':difference<0?`Faltan ${(-difference).toLocaleString('es-MX')}`:`${difference.toLocaleString('es-MX')} de más`}</small>}</section>}
   <div className="fullOrderBranches">{rows.filter(r=>!final||r.branch!=='Treviño').map(r=><section className="card fullOrderBranch" key={r.movement_id}>
-   <div className="fullOrderBranchTop"><h2>{r.branch}</h2><strong>{r.pieces.toLocaleString('es-MX')} <span>pzas</span></strong></div>
-   <div className="fullOrderBranchAction"><small>{r.waived_at?'Sin aportación':r.status==='POS_CORRECTION_PENDING'?'Corrección pendiente':r.pos_registered_at?'Registrado':r.status==='DRAFT'?(r.pieces===0?'Sin aportación':'Pendiente'):'Pendiente de registro'}</small>{(!r.waived_at||!order.shipped_at)&&<Link className="fullQuantityButton" href={'/salidas/'+r.movement_id}>{order.shipped_at?'Ver detalle':'Modificar'}</Link>}</div>
+   <div className="fullOrderBranchTop"><h2>{r.branch}</h2>{editableIds.includes(r.movement_id)&&r.status==='DRAFT'&&<AddProduct movementId={r.movement_id} products={catalog.map(p=>({id:String(p.id),name:String(p.name)}))}/>}</div><div style={{textAlign:'right',marginTop:8}}><strong>{r.pieces.toLocaleString('es-MX')} pzas</strong></div>
+   <div className="fullOrderBranchAction"><small>{r.waived_at?'Sin aportación':r.status==='POS_CORRECTION_PENDING'?'Corrección pendiente':r.pos_registered_at?'Registrado':r.status==='DRAFT'?(r.pieces===0?'':'Pendiente'):'Pendiente de registro'}</small>{(!editableIds.includes(r.movement_id)||r.status!=='DRAFT')&&(!r.waived_at||!order.shipped_at)&&<Link className="fullQuantityButton" href={'/salidas/'+r.movement_id}>{order.shipped_at?'Ver detalle':'Modificar'}</Link>}</div>
    {editableLines.filter(l=>String(l.movement_id)===r.movement_id).map(l=><InlineQuantity key={String(l.id)+':'+String(l.quantity)} movementId={r.movement_id} lineId={String(l.id)} productId={String(l.product_id)} product={String(l.product)} quantity={Number(l.quantity)}/>)}
   </section>)}
   {!rows.some(r=>r.branch==='Plaza del Audio')&&<section className="card fullOrderBranch"><div className="fullOrderBranchTop"><h2>Plaza del Audio</h2></div><small>Sin captura disponible para tus permisos.</small></section>}
@@ -54,7 +55,6 @@ export default async function Page({params,searchParams}:{params:Promise<{orderI
   </div>
   {!order.shipped_at&&<section className="card fullOrderBranch fullFinishPanel">
   {review.canReview?<Link className="fullQuantityButton" href={detailHref+'?close=1'}>Cerrar envío →</Link>:finishBranches.map(r=><div className="fullFinishBranch" key={r.movement_id}><div><b>{r.branch}</b><small>Sin piezas capturadas</small></div><ShippingAction orderId={orderId} movementId={r.movement_id}/></div>)}
-  {user.role==='MASTER'&&<div className="fullFinishDanger"><DeletePendingOrder orderId={orderId}/></div>}
   </section>}
   {order.shipped_at&&<p>Enviado por {order.shipped_by_name||'Usuario'} · {new Intl.DateTimeFormat('es-MX',{timeZone:'America/Monterrey',dateStyle:'short',timeStyle:'short'}).format(new Date(order.shipped_at))}</p>}
   <details className="fullOrderDetails"><summary>Ver detalles</summary>
