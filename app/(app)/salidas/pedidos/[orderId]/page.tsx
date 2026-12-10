@@ -32,11 +32,11 @@ export default async function Page({params,searchParams}:{params:Promise<{orderI
   <header className="fullOrderHeading"><small>FULL #{order.reference}</small><h1>Cerrar envío</h1><p>{order.title}</p></header>
   {!legacy&&<section className="card fullOrderBranch"><FinalCount key={final?.revision??0} orderId={orderId} revision={final?.revision??0} initial={initial} products={review.products} plaza={[...plaza].map(([productId,quantity])=>({productId,quantity}))}/>{final&&<p>Total FULL guardado: {final.total.toLocaleString('es-MX')} piezas{final.stale?' · Requiere revisión':''}</p>}</section>}
   {legacy&&<p>Este pedido conserva una salida anterior de Treviño. No se generará otro ajuste para evitar duplicarlo.</p>}
-  <section className="card fullOrderBranch fullFinishPanel"><h2>Confirmación de sucursales</h2>
-  {finishBranches.map(r=><div className="fullFinishBranch" key={r.movement_id}><div><b>{r.branch}</b><small>Sin piezas capturadas</small></div><ShippingAction orderId={orderId} movementId={r.movement_id}/></div>)}
+  {(legacy||(final&&!final.stale))&&<section className="card fullOrderBranch fullFinishPanel">
+  {finishBranches.length>0&&<><small>Confirma únicamente las sucursales sin aportación para finalizar.</small>{finishBranches.map(r=><div className="fullFinishBranch" key={r.movement_id}><b>{r.branch}</b><ShippingAction orderId={orderId} movementId={r.movement_id}/></div>)}</>}
   {final&&!final.stale&&pending.length>0&&<RegistrationQueue rows={pending} compact buttonLabel="Registrar en sistema"/>}
-  {(legacy||(final&&!final.stale))?<div className="fullFinishPrimary"><ShippingAction orderId={orderId}/></div>:<p>Guarda y confirma el Total FULL antes de cerrar el envío.</p>}
-  </section><Link href={detailHref}>Volver al pedido</Link>
+  <div className="fullFinishPrimary"><ShippingAction orderId={orderId}/></div>
+  </section>}
  </div>;
  return <div className="fullWorkspace fullOrderDetail">
   <Link href="/salidas/pedidos">← Pedidos</Link>
