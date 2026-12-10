@@ -13,7 +13,7 @@ import { registerTransferPos } from './transfers';
 
 export const registrationSchema = z.object({ id: z.string().uuid(), kind: z.enum(['REGISTERED_RECOUNT','FULL_ADJUSTMENT','RECEIVING_ORDER','RECEIVING','DESTINATION','RECEPTION','EXIT','RETURN_ML','RETURN_TIKTOK','RETURN_CUSTOMER','TRANSFER','CLIENT_SALE']), side: z.enum(['origin','destination']).nullable().default(null), revision:z.string().regex(/^[a-f0-9]{64}$/).optional() });
 export type RegistrationKey = z.infer<typeof registrationSchema>;
-export type RegistrationPending = RegistrationKey & { reference: string; branch_id: string; branch: string; created_at: string; correction: boolean; created_by_name?: string | null };
+export type RegistrationPending = RegistrationKey & { reference: string; branch_id: string; branch: string; created_at: string; correction: boolean; created_by_name?: string | null; exit_title?:string|null; exit_channel?:string|null; exit_pieces?:number|null };
 
 // One row per registration responsibility. A transfer can legitimately have two
 // pending sides, never two confirmations for the same side.
@@ -63,12 +63,18 @@ export const pendingSql = `WITH pending AS (
     SELECT m.id,'CLIENT_SALE','origin',m.folio,t.origin_branch_id,t.paid_at,false
     FROM transfers t JOIN inventory_movements m ON m.id=t.movement_id
     WHERE t.customer_sale AND t.paid_at IS NOT NULL AND t.sent_at IS NOT NULL AND t.origin_pos_registered_at IS NULL AND t.status::text IN ('WAITING_RECEIPT','PENDING_POS')
-) SELECT p.id::text,p.kind,p.side,p.reference,p.branch_id::text,b.name branch,p.created_at::text,p.correction,creator.name created_by_name
+) SELECT p.id::text,p.kind,p.side,p.reference,p.branch_id::text,b.name branch,p.created_at::text,p.correction,creator.name created_by_name, CASE WHEN p.kind='EXIT' THEN COALESCE(fo.title,NULLIF(e.reason,''),el.names) WHEN p.kind='FULL_ADJUSTMENT' THEN fa.title END exit_title, CASE WHEN p.kind='FULL_ADJUSTMENT' THEN 'Mercado Libre FULL' WHEN p.kind='EXIT' THEN CASE e.channel::text WHEN 'TIKTOK' THEN 'TikTok Shop' WHEN 'MERCADO_LIBRE' THEN CASE WHEN e.exit_type::text='FULL' THEN 'Mercado Libre FULL' ELSE 'Mercado Libre' END WHEN 'OTHER' THEN 'Otra salida' END END exit_channel, CASE WHEN p.kind='EXIT' THEN el.pieces WHEN p.kind='FULL_ADJUSTMENT' THEN fl.pieces END exit_pieces
   FROM pending p JOIN branches b ON b.id=p.branch_id
   LEFT JOIN inventory_movements source_m ON source_m.id=p.id AND p.kind NOT IN ('RECEIVING','DESTINATION','RECEIVING_ORDER')
   LEFT JOIN receiving_sessions source_s ON source_s.id=p.id AND p.kind='RECEIVING'
   LEFT JOIN receiving_orders source_o ON source_o.id=p.id AND (p.kind='DESTINATION' OR p.kind='RECEIVING_ORDER')
   LEFT JOIN full_final_counts source_f ON source_f.order_id=p.id AND p.kind='FULL_ADJUSTMENT'
+  LEFT JOIN exits e ON e.movement_id=p.id AND p.kind='EXIT'
+  LEFT JOIN full_order_exits fx ON fx.movement_id=e.movement_id
+  LEFT JOIN full_orders fo ON fo.id=fx.order_id
+  LEFT JOIN full_orders fa ON fa.id=p.id AND p.kind='FULL_ADJUSTMENT'
+  LEFT JOIN LATERAL (SELECT string_agg(DISTINCT pr.name, ' · ' ORDER BY pr.name) names, sum(l.quantity)::int pieces FROM exit_lines l JOIN products pr ON pr.id=l.product_id WHERE l.movement_id=e.movement_id) el ON true
+  LEFT JOIN LATERAL (SELECT sum(abs(l.final_quantity-l.plaza_quantity-l.registered_delta))::int pieces FROM full_final_count_lines l WHERE l.order_id=fa.id AND CASE WHEN p.side='origin' THEN l.final_quantity-l.plaza_quantity-l.registered_delta>0 ELSE l.final_quantity-l.plaza_quantity-l.registered_delta<0 END) fl ON true
   LEFT JOIN users creator ON creator.id=COALESCE(source_f.created_by,COALESCE(source_m.created_by,source_s.created_by,source_o.created_by))
   WHERE ($1::uuid[] IS NULL OR p.branch_id=ANY($1::uuid[])) ORDER BY p.created_at,p.id,p.side LIMIT 500`;
 
