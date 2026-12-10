@@ -20,7 +20,7 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  const response=await fetch('/api/full-workflow',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),action:'finalCount',payload:{orderId,previousRevision:revision,lines:lines.map(l=>({productId:l.productId,quantity:Number(l.quantity)})),reason:reason.trim()||'Conteo global del FULL'}})});
  const result=await response.json();if(!response.ok)throw Error(result.error||'No se pudo guardar.');setEditing(false);startRefresh(()=>router.refresh());
  }catch(e){setError(e instanceof Error?e.message:'No se pudo guardar.');}finally{lock.current=false;setBusy(false);}}}>
- <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}><h2>Total del FULL</h2><button type="button" disabled={disabled||lines.length>=500||lines.length>=products.length} onClick={()=>setAdding(!adding)} style={{width:'auto',padding:'8px 12px'}}>+ Producto</button></div>
+ <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}><h2>Total del FULL</h2><button type="button" disabled={disabled||lines.length>=500||lines.length>=products.length} onClick={()=>setAdding(!adding)} style={{width:'auto',padding:'8px 12px'}}>Agregar Producto</button></div>
  {adding&&<label>Agregar producto<select value="" disabled={disabled} onChange={e=>{if(e.target.value){setLines([...lines,{productId:e.target.value,quantity:''}]);setAdding(false);}}}><option value="">Selecciona…</option>{products.filter(p=>!lines.some(l=>l.productId===p.id)).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
  <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 80px 32px',gap:8}}><small>Producto</small><small>Cantidad</small><span/></div>
  {lines.map((line,i)=><div key={line.productId} style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 80px 32px',alignItems:'center',gap:8,padding:'8px 0',borderBottom:'1px solid #e5e7eb'}}>
@@ -30,7 +30,7 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  <div aria-live="polite" style={{display:'grid',gap:12,padding:14,borderRadius:12,background:'#f3f5f8',color:'#172033'}}>
  <small>RESUMEN DE APORTACIONES</small>
  <div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Plaza del Audio</span><strong>{plazaTotal.toLocaleString('es-MX')} pzas</strong></div>
- <div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Treviño</span><strong>{valid?trevinoTotal.toLocaleString('es-MX'):'—'} pzas</strong></div>
+ <div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Treviño</span><strong>{valid?trevinoTotal.toLocaleString('es-MX'):'0'} pzas</strong></div>
  {valid&&surplus>0&&<div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Piezas por devolver a Plaza</span><strong>{surplus.toLocaleString('es-MX')} pzas</strong></div>}
  <div style={{display:'flex',justifyContent:'space-between',gap:8,borderTop:'1px solid #d5dbe5',paddingTop:12}}><strong>Total FULL</strong><strong style={{fontSize:22}}>{total.toLocaleString('es-MX')} pzas</strong></div>
  </div>
