@@ -17,7 +17,7 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  const valid=lines.every(l=>l.productId&&l.quantity!==''&&Number.isInteger(Number(l.quantity))&&Number(l.quantity)>=0&&Number(l.quantity)<=10000000)&&total>0&&total<=10000000;
  if(!editing)return <button className="fullQuantityButton" type="button" onClick={()=>setEditing(true)}>Modificar</button>;
  return <form className="formGrid" onSubmit={async e=>{e.preventDefault();if(lock.current||disabled)return;lock.current=true;setBusy(true);setError('');try{
- const response=await fetch('/api/full-workflow',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),action:'finalCount',payload:{orderId,previousRevision:revision,lines:lines.map(l=>({productId:l.productId,quantity:Number(l.quantity)})),reason:reason.trim()||'Conteo global del FULL'}})});
+ const response=await fetch('/api/full-workflow',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),action:'finalCount',payload:{orderId,previousRevision:revision,lines:lines.map(l=>({productId:l.productId,quantity:Number(l.quantity)})),reason:reason.trim()||(revision>0?'Corrección del conteo global del FULL':'Conteo global del FULL')}})});
  const result=await response.json();if(!response.ok)throw Error(result.error||'No se pudo guardar.');setEditing(false);startRefresh(()=>router.refresh());
  }catch(e){setError(e instanceof Error?e.message:'No se pudo guardar.');}finally{lock.current=false;setBusy(false);}}}>
  <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}><h2>Total del FULL</h2><button type="button" disabled={disabled||lines.length>=500||lines.length>=products.length} onClick={()=>setAdding(!adding)} style={{width:'auto',padding:'8px 12px'}}>Agregar Producto</button></div>
@@ -34,9 +34,9 @@ export default function FinalCount({orderId,revision,initial,products,plaza}:{or
  {valid&&surplus>0&&<div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Piezas por devolver a Plaza</span><strong>{surplus.toLocaleString('es-MX')} pzas</strong></div>}
  <div style={{display:'flex',justifyContent:'space-between',gap:8,borderTop:'1px solid #d5dbe5',paddingTop:12}}><strong>Total FULL</strong><strong style={{fontSize:22}}>{total.toLocaleString('es-MX')} pzas</strong></div>
  </div>
- {revision>0&&<label>Motivo del cambio<input required maxLength={500} value={reason} disabled={disabled} onChange={e=>setReason(e.target.value)}/></label>}
- <button disabled={disabled||!valid||(revision>0&&!reason.trim())}>{disabled?'Guardando…':'Guardar'}</button>
- {revision>0&&<button type="button" disabled={disabled} onClick={()=>setEditing(false)}>Cancelar</button>}
+ {revision>0&&<label>Motivo del cambio (opcional)<input maxLength={500} value={reason} disabled={disabled} onChange={e=>setReason(e.target.value)}/></label>}
+ <button disabled={disabled||!valid}>{disabled?'Guardando…':'Guardar'}</button>
+ {revision>0&&<button type="button" disabled={disabled} onClick={()=>{setLines(initial.map(l=>({...l,quantity:String(l.quantity)})));setEditing(false);}}>Cancelar</button>}
  {error&&<p role="alert">{error}</p>}
  </form>;
 }
