@@ -63,7 +63,9 @@ export async function saveFinalCount(u:SessionUser,raw:unknown,requestId:string)
    if(old.length){await c.query("INSERT INTO audit_events(user_id,branch_id,movement_id,action,previous_value,new_value) VALUES($1,$2,$3,'FULL_DRAFT_SUPERSEDED',$4::jsonb,$5::jsonb)",[u.id,branch,draft.id,JSON.stringify(old),JSON.stringify({orderId:d.orderId,revision})]);await c.query('DELETE FROM exit_lines WHERE movement_id=$1',[draft.id]);}
   }
   await c.query(`INSERT INTO audit_events(user_id,branch_id,action,previous_value,new_value) VALUES($1,$2,'FULL_FINAL_COUNT_SAVED',$3::jsonb,$4::jsonb)`,[u.id,branch,JSON.stringify(before),JSON.stringify({...d,revision,total,plaza})]);
-  return {revision,total};
+  const saved=await readFinalCount(c,d.orderId);
+  if(!saved||saved.revision!==revision||saved.total!==total||saved.lines.reduce((n,l)=>n+l.final_quantity,0)!==total||saved.lines.some(l=>l.final_quantity!==(finals.get(l.product_id)??0)))throw Error('El conteo guardado no coincide con el capturado. No se aplicaron cambios.');
+  return {revision,total:saved.total};
  });
 }
 export async function finalRegistrationDetail(u:SessionUser,id:string,side:'origin'|'destination'){
