@@ -7,6 +7,7 @@ import {assertBranchAccess,getAuthorizedBranchIds} from '@/lib/auth/authorizatio
 import {requireSystemRegistration} from '@/lib/auth/special-permissions';
 import {withTransaction} from '@/lib/db';
 import {requireFullAccess} from './full-orders';
+import {closeExitInTransaction} from './exits';
 import {runFullWorkflow} from './full-workflow-request';
 
 const uuid=z.string().uuid();
@@ -43,7 +44,9 @@ export async function saveFinalCount(u:SessionUser,raw:unknown,requestId:string)
   // Never silently replace legacy Treviño captures, especially registered exits.
   const legacy=(await c.query(`SELECT 1 FROM full_order_exits x JOIN inventory_movements m ON m.id=x.movement_id WHERE x.order_id=$1 AND x.branch_id=$2 AND (m.pos_registered_at IS NOT NULL OR (x.waived_at IS NULL AND m.status::text<>'DRAFT')) LIMIT 1`,[d.orderId,branch])).rows;
   if(legacy.length)throw Error('Treviño ya tiene una salida capturada con el flujo anterior. Se requiere revisar esa salida antes de generar otro ajuste.');
-  const plaza=(await c.query<Plaza>(plazaSnapshotSql,[d.orderId])).rows;
+  let plaza=(await c.query<Plaza>(plazaSnapshotSql,[d.orderId])).rows;
+  for(const p of plaza){if(!p.waived_at&&p.status==='DRAFT'&&p.lines.length){await closeExitInTransaction(c,u,p.movement_id);}}
+  plaza=(await c.query<Plaza>(plazaSnapshotSql,[d.orderId])).rows;
   if(plaza.some(p=>p.waived_at?p.lines.length>0||p.status!=='CANCELLED':p.status==='DRAFT'&&p.lines.length===0?false:!['CLOSED','PENDING_POS','POS_REGISTERED','POS_RECONCILED','POS_CORRECTION_PENDING'].includes(p.status)))throw Error('Plaza tiene una aportación pendiente de terminar. Revísala antes de guardar el total.');
   if((await c.query('SELECT 1 FROM full_exit_reviews WHERE order_id=$1 LIMIT 1',[d.orderId])).rows.length)throw Error('Este FULL tiene una revisión anterior. Requiere revisar su historial antes de usar el ajuste global.');
   const total=d.lines.reduce((n,l)=>n+l.quantity,0);if(total<1||total>10000000)throw Error('Captura un total final entre 1 y 10,000,000.');
