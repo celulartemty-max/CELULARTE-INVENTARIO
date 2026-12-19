@@ -34,7 +34,7 @@ export async function createFullOrder(user:SessionUser,raw:unknown) {
   return id;
  });
 }
-export async function fullOrderRows(user:SessionUser,id?:string,page=0,history=false,search=''):Promise<FullExit[]> {
+export async function fullOrderRows(user:SessionUser,id?:string,page=0,history:boolean|null=false,search='',all=false):Promise<FullExit[]> {
  await requireFullAccess(user);
  if(id)z.string().uuid().parse(id);
  z.number().int().min(0).max(100000).parse(page);
@@ -48,8 +48,8 @@ export async function fullOrderRows(user:SessionUser,id?:string,page=0,history=f
  FROM full_orders o JOIN full_order_exits x ON x.order_id=o.id JOIN inventory_movements m ON m.id=x.movement_id AND m.branch_id=x.branch_id
  JOIN branches b ON b.id=x.branch_id LEFT JOIN users u ON u.id=m.pos_registered_by LEFT JOIN users sender ON sender.id=o.shipped_by
  WHERE ($1::uuid[] IS NULL OR x.branch_id=ANY($1::uuid[])) AND ($2::uuid IS NULL OR o.id=$2)
- AND o.id IN (SELECT f.id FROM full_orders f WHERE ($2::uuid IS NULL OR f.id=$2) AND ($2::uuid IS NOT NULL OR (f.shipped_at IS NOT NULL)=$4) AND ($5::text='' OR strpos(lower(f.reference),lower($5))>0 OR strpos(lower(f.title),lower($5))>0) AND EXISTS(SELECT 1 FROM full_order_exits e JOIN inventory_movements pending ON pending.id=e.movement_id AND pending.branch_id=e.branch_id WHERE e.order_id=f.id AND ($1::uuid[] IS NULL OR e.branch_id=ANY($1::uuid[]))) ORDER BY f.created_at DESC,f.id DESC LIMIT 50 OFFSET $3)
- ORDER BY o.created_at DESC,o.id,b.name`,[ids,id??null,id?0:page*50,history,query])).rows);
+ AND o.id IN (SELECT f.id FROM full_orders f WHERE ($2::uuid IS NULL OR f.id=$2) AND ($2::uuid IS NOT NULL OR $4::boolean IS NULL OR (f.shipped_at IS NOT NULL)=$4) AND ($5::text='' OR strpos(lower(f.reference),lower($5))>0 OR strpos(lower(f.title),lower($5))>0) AND EXISTS(SELECT 1 FROM full_order_exits e JOIN inventory_movements pending ON pending.id=e.movement_id AND pending.branch_id=e.branch_id WHERE e.order_id=f.id AND ($1::uuid[] IS NULL OR e.branch_id=ANY($1::uuid[]))) ORDER BY f.created_at DESC,f.id DESC LIMIT CASE WHEN $6::boolean THEN NULL ELSE 50 END OFFSET $3)
+ ORDER BY o.created_at DESC,o.id,b.name`,[ids,id??null,id||all?0:page*50,history,query,all])).rows);
 }
 export async function fullOrderProducts(user:SessionUser,id:string) {
  const rows=await fullOrderRows(user,id);

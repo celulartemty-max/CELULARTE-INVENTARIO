@@ -28,3 +28,11 @@
 :is(.fullOrderList,.fullOrderDetail) .fullListBack{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:fit-content;min-height:44px;padding:10px 16px;border:1px solid #dbe5f4;border-radius:12px;background:#edf2fa;color:#2453a6;font-weight:650;font-size:14px;line-height:1.25;text-decoration:none;transition:background .15s,border-color .15s;}
 :is(.fullOrderList,.fullOrderDetail) .fullListBack:hover{background:#e2eaf8;border-color:#b8cbed;}
 :is(.fullOrderList,.fullOrderDetail) .fullListBack:focus-visible{outline:2px solid #2453a6;outline-offset:3px;}
+
+.fullOrderList .fullOrderStatusTabs button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 18px;font-size:14px;border-radius:8px;border:0;background:transparent;color:#526681;font-weight:650;cursor:pointer}
+.fullOrderList .fullOrderStatusTabs button[aria-pressed=true]{background:#fff;color:#1554b8;box-shadow:0 1px 4px #163b6814}
+.fullOrderList .fullOrderStatusTabs button:focus-visible,.fullOrderList .fullOrderSearch input:focus-visible{outline:2px solid #2453a6;outline-offset:2px}
+.fullOrderList .fullOrderSearch{display:grid;gap:8px;margin:0 0 20px;max-width:600px}
+.fullOrderList .fullOrderSearch label{font-size:16px;font-weight:650;color:#17233b}
+.fullOrderList .fullOrderSearch input{width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid #ccd5e0;border-radius:9px;background:#fff;color:#17233b;font-size:16px}
+.fullOrderList .fullListPagination button:disabled{opacity:.45;cursor:default}
