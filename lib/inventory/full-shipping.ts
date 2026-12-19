@@ -33,7 +33,7 @@ export async function closeFullShipment(u:SessionUser,raw:unknown,requestId:stri
   const parts=await c.query<{movement_id:string;branch_id:string;branch:string;status:string;waived_at:string|null;pieces:number;reviewed:boolean}>(`SELECT m.id::text movement_id,m.branch_id::text,b.name branch,m.status::text,x.waived_at,COALESCE((SELECT sum(quantity) FROM exit_lines WHERE movement_id=m.id),0)::int pieces,EXISTS(SELECT 1 FROM full_exit_reviews WHERE movement_id=m.id) reviewed FROM full_order_exits x JOIN inventory_movements m ON m.id=x.movement_id AND m.branch_id=x.branch_id JOIN branches b ON b.id=x.branch_id WHERE x.order_id=$1 ORDER BY m.id FOR UPDATE OF m,x`,[data.orderId]);
   if(!parts.rows.length)throw Error('El pedido no tiene salidas.');
   const finalTotal=order.rows[0].final_total;
-  if(finalTotal!=null){const final=await (await import('./full-final-count')).readFinalCount(c,data.orderId);if(!final||final.stale)throw Error('Cambió Plaza. Actualiza el conteo final antes de cerrar.');}
+  if(finalTotal!=null){const final=await (await import('./full-final-count')).readFinalCount(c,data.orderId);if(!final||final.stale)throw Error('Cambió Plaza. Actualiza el conteo final antes de cerrar.');if(!final.split_confirmed)throw Error('Confirma el reparto por sucursal antes de cerrar el FULL.');}
   for(const p of parts.rows){
    if(finalTotal!=null&&p.branch==='Treviño')continue;
    if(p.waived_at){if(p.pieces||p.status!=='CANCELLED')throw Error('Aportación inconsistente. Revisa el pedido.');continue;}
