@@ -14,7 +14,8 @@ function fixture(opts={}){
  const calls=[], state={status:'DRAFT',count:1,...opts}, m={id:movement,branch_id:plaza,status:'DRAFT',pos_registered_at:null,current_version:1};
  const c={query:async(sql,args)=>{
   calls.push({sql,args});let rows=[];
-  if(sql.startsWith('SELECT id::text FROM branches'))rows=[{id:trevino}];
+  if(sql.startsWith('SELECT id::text,name FROM branches'))rows=[{id:trevino,name:'Treviño'},{id:plaza,name:'Plaza del Audio'}];
+  else if(sql.includes('NOT EXISTS(SELECT 1 FROM full_order_exits other'))rows=args[0]===order?[{}]:[];
   else if(sql.startsWith('SELECT shipped_at FROM full_orders'))rows=[{shipped_at:state.shipped?'now':null}];
   else if(sql.includes('FROM full_orders o JOIN full_order_exits'))rows=[{shipped_at:null,final_managed:false}];
   else if(sql.startsWith('SELECT m.id::text')) {
@@ -36,7 +37,9 @@ function fixture(opts={}){
   return {rows,rowCount:rows.length};
  }};
  const locks=load('lib/inventory/full-shipping-lock.ts',{Error},['lockFullForMovement','assertFullOpen']);
- const api=load('lib/inventory/exits.ts',{...locks,Error,JSON,hasModulePermission:async()=>!state.noModule,assertBranchAccess:async(u,b)=>{if(b!==trevino||state.noTrevino)throw Error('FORBIDDEN_BRANCH');}},['closeExitInTransaction','closePlazaContributionForFull']);
+ const auth={hasModulePermission:async()=>!state.noModule,getAuthorizedBranchIds:async()=>state.noTrevino?[]:[state.actorBranch??trevino],assertBranchAccess:async(u,b)=>{if(b!==(state.actorBranch??trevino)||state.noTrevino)throw Error('FORBIDDEN_BRANCH');}};
+ const access=load('lib/inventory/full-close-access.ts',{...auth,Error},['fullCloseAccess','assertFullCloseAccess']);
+ const api=load('lib/inventory/exits.ts',{...locks,...access,...auth,Error,JSON},['closeExitInTransaction','closePlazaContributionForFull']);
  return {c,calls,state,...api};
 }
 test('Treviño may close captured Plaza FULL without Plaza access, preserving actor and quantities',async()=>{
@@ -87,3 +90,5 @@ test('a later save failure rolls the Plaza close back using the transaction wrap
  assert.deepEqual(events,['BEGIN','ROLLBACK','release']);
  assert.equal(f.state.status,'DRAFT');
 });
+
+test('Plaza-only operator may also close its contribution inside FULL',async()=>{const f=fixture({actorBranch:plaza});await f.closePlazaContributionForFull(f.c,user,order,movement);assert.equal(f.state.status,'CLOSED');});

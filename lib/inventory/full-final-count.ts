@@ -3,10 +3,11 @@ import {createHash,randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import type {PoolClient} from '@neondatabase/serverless';
 import type {SessionUser} from '@/lib/auth/types';
-import {assertBranchAccess,getAuthorizedBranchIds} from '@/lib/auth/authorization';
+import {assertBranchAccess} from '@/lib/auth/authorization';
 import {requireSystemRegistration} from '@/lib/auth/special-permissions';
 import {withTransaction} from '@/lib/db';
 import {requireFullAccess} from './full-orders';
+import {assertFullCloseAccess} from './full-close-access';
 import {closePlazaContributionForFull} from './exits';
 import {runFullWorkflow} from './full-workflow-request';
 
@@ -22,7 +23,6 @@ export function finalAdjustment(lines:FinalLine[],side:'origin'|'destination'){
  return lines.map(l=>({...l,quantity:side==='origin'?l.final_quantity-l.plaza_quantity-l.registered_delta:l.registered_delta-(l.final_quantity-l.plaza_quantity)})).filter(l=>l.quantity>0);
 }
 function fingerprint(revision:number,lines:FinalLine[]){return createHash('sha256').update(JSON.stringify({revision,lines})).digest('hex');}
-async function trevino(c:PoolClient,u:SessionUser){const b=(await c.query<{id:string}>("SELECT id::text FROM branches WHERE name='Treviño' AND status::text='ACTIVE'")).rows;if(b.length!==1)throw Error('Treviño no disponible.');await assertBranchAccess(u,b[0].id);return b[0].id;}
 export async function readFinalCount(c:PoolClient,id:string):Promise<FinalCount|null>{
  const row=(await c.query<Omit<FinalCount,'lines'|'stale'>>(`SELECT f.order_id::text,f.branch_id::text,f.revision,f.total,f.plaza_snapshot,EXISTS(SELECT 1 FROM audit_events a WHERE a.action='FULL_FINAL_COUNT_SAVED' AND a.new_value->>'orderId'=f.order_id::text AND a.new_value->>'revision'=f.revision::text AND a.new_value->>'explicitBranchSplit'='true') split_confirmed FROM full_final_counts f WHERE f.order_id=$1`,[id])).rows[0];
  if(!row)return null;
@@ -32,8 +32,8 @@ export async function readFinalCount(c:PoolClient,id:string):Promise<FinalCount|
  return {...row,lines,stale:JSON.stringify(stable(plaza))!==JSON.stringify(stable(row.plaza_snapshot))};
 }
 export async function finalCountView(u:SessionUser,id:string){
- await requireFullAccess(u);uuid.parse(id);const ids=await getAuthorizedBranchIds(u);
- return withTransaction(async c=>{const scope=(await c.query('SELECT 1 FROM full_order_exits WHERE order_id=$1 AND ($2::uuid[] IS NULL OR branch_id=ANY($2::uuid[])) LIMIT 1',[id,ids])).rows;if(!scope.length)throw Error('Pedido no disponible.');return readFinalCount(c,id);});
+ await requireFullAccess(u);uuid.parse(id);
+ return withTransaction(async c=>{await assertFullCloseAccess(c,u,id);return readFinalCount(c,id);});
 }
 function plazaTotals(plaza:Plaza[]){
  const totals=new Map<string,number>();for(const p of plaza)for(const l of p.lines)totals.set(l.product_id,(totals.get(l.product_id)??0)+l.quantity);return totals;
@@ -41,7 +41,7 @@ function plazaTotals(plaza:Plaza[]){
 function samePlazaTotals(a:Map<string,number>,b:Map<string,number>){
  return [...new Set([...a.keys(),...b.keys()])].every(id=>(a.get(id)??0)===(b.get(id)??0));
 }
-// Called only after requireFullAccess, Treviño authorization and the order lock.
+// Called only after FULL-close authorization and the order lock.
 // Existing nonempty/registered Plaza captures are never replaced here.
 async function captureMissingPlaza(c:PoolClient,u:SessionUser,orderId:string,desired:Map<string,number>,previous:Plaza[]){
  const lines=[...desired].filter(([,quantity])=>quantity>0);
@@ -68,7 +68,8 @@ async function captureMissingPlaza(c:PoolClient,u:SessionUser,orderId:string,des
 export async function saveFinalCount(u:SessionUser,raw:unknown,requestId:string){
  await requireFullAccess(u);const d=finalCountSchema.parse(raw);
  return runFullWorkflow(u,requestId,'finalCount',d,async c=>{
-  const branch=await trevino(c,u);
+  const access=await assertFullCloseAccess(c,u,d.orderId);
+  const branch=access.trevinoId;if(!branch)throw Error('Treviño no disponible.');
   const o=(await c.query<{shipped_at:string|null}>('SELECT shipped_at FROM full_orders WHERE id=$1 FOR UPDATE',[d.orderId])).rows[0];if(!o||o.shipped_at)throw Error('El FULL ya se envió o no está disponible.');
   const before=await readFinalCount(c,d.orderId);if((before?.revision??0)!==d.previousRevision)throw Error('El conteo cambió. Actualiza antes de guardar.');
   // Never silently replace legacy Treviño captures, especially registered exits.

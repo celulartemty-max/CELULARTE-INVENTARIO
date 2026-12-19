@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { withTransaction } from '@/lib/db';
+import {fullCloseAccess} from './full-close-access';
 import { getAuthorizedBranchIds, hasModulePermission } from '@/lib/auth/authorization';
 import type { SessionUser } from '@/lib/auth/types';
 
@@ -39,9 +40,9 @@ export async function fullOrderRows(user:SessionUser,id?:string,page=0,history:b
  if(id)z.string().uuid().parse(id);
  z.number().int().min(0).max(100000).parse(page);
  const query=z.string().trim().max(160).parse(search).replace(/^FULL\s*#?\s*/i,'').replace(/^#/,'');
- const ids=await getAuthorizedBranchIds(user);
- if(ids?.length===0)return [];
- return withTransaction(async c=>(await c.query<FullExit>(`SELECT o.id::text,o.id::text order_id,o.reference,o.title,o.expected_pieces,o.created_at::text,
+ const ownIds=await getAuthorizedBranchIds(user);
+ if(ownIds?.length===0)return [];
+ return withTransaction(async c=>{const access=await fullCloseAccess(c,user);const ids=ownIds===null?null:access?.branchIds??ownIds;return (await c.query<FullExit>(`SELECT o.id::text,o.id::text order_id,o.reference,o.title,o.expected_pieces,o.created_at::text,
  (SELECT total FROM full_final_counts WHERE order_id=o.id) final_total,EXISTS(SELECT 1 FROM full_final_count_lines WHERE order_id=o.id AND final_quantity-plaza_quantity<>registered_delta) final_pending,
  x.branch_id::text,b.name branch,m.id::text movement_id,m.folio,m.status::text,m.pos_registered_at::text,u.name registered_by,o.shipped_at::text,sender.name shipped_by_name,x.waived_at::text,
  COALESCE((SELECT sum(l.quantity) FROM exit_lines l WHERE l.movement_id=m.id),0)::int pieces
@@ -49,7 +50,7 @@ export async function fullOrderRows(user:SessionUser,id?:string,page=0,history:b
  JOIN branches b ON b.id=x.branch_id LEFT JOIN users u ON u.id=m.pos_registered_by LEFT JOIN users sender ON sender.id=o.shipped_by
  WHERE ($1::uuid[] IS NULL OR x.branch_id=ANY($1::uuid[])) AND ($2::uuid IS NULL OR o.id=$2)
  AND o.id IN (SELECT f.id FROM full_orders f WHERE ($2::uuid IS NULL OR f.id=$2) AND ($2::uuid IS NOT NULL OR $4::boolean IS NULL OR (f.shipped_at IS NOT NULL)=$4) AND ($5::text='' OR strpos(lower(f.reference),lower($5))>0 OR strpos(lower(f.title),lower($5))>0) AND EXISTS(SELECT 1 FROM full_order_exits e JOIN inventory_movements pending ON pending.id=e.movement_id AND pending.branch_id=e.branch_id WHERE e.order_id=f.id AND ($1::uuid[] IS NULL OR e.branch_id=ANY($1::uuid[]))) ORDER BY f.created_at DESC,f.id DESC LIMIT CASE WHEN $6::boolean THEN NULL ELSE 50 END OFFSET $3)
- ORDER BY o.created_at DESC,o.id,b.name`,[ids,id??null,id||all?0:page*50,history,query,all])).rows);
+ ORDER BY o.created_at DESC,o.id,b.name`,[ids,id??null,id||all?0:page*50,history,query,all])).rows;});
 }
 export async function fullOrderProducts(user:SessionUser,id:string) {
  const rows=await fullOrderRows(user,id);

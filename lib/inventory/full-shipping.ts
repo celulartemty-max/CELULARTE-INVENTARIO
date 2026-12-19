@@ -3,6 +3,8 @@ import {z} from 'zod';
 import {assertBranchAccess} from '@/lib/auth/authorization';
 import type {SessionUser} from '@/lib/auth/types';
 import {requireFullAccess} from './full-orders';
+import {assertFullCloseAccess} from './full-close-access';
+import {closePlazaContributionForFull} from './exits';
 import {runFullWorkflow} from './full-workflow-request';
 const orderSchema=z.object({orderId:z.string().uuid()}).strict();
 const waiveSchema=orderSchema.extend({movementId:z.string().uuid()}).strict();
@@ -25,9 +27,7 @@ export async function waiveFullContribution(u:SessionUser,raw:unknown,requestId:
 export async function closeFullShipment(u:SessionUser,raw:unknown,requestId:string){
  await requireFullAccess(u);const data=orderSchema.parse(raw);
  return runFullWorkflow(u,requestId,'ship',data,async c=>{
-  // Treviño dispatches to ML. MASTER can dispatch any FULL.
-  const branch=await c.query<{id:string}>("SELECT id::text FROM branches WHERE name='Treviño' AND status::text='ACTIVE'");
-  if(branch.rows.length!==1)throw Error('Sucursal no disponible.');await assertBranchAccess(u,branch.rows[0].id);
+  await assertFullCloseAccess(c,u,data.orderId);
   const order=await c.query<{shipped_at:string|null;expected_pieces:number|null;final_total:number|null}>('SELECT shipped_at,expected_pieces,(SELECT total FROM full_final_counts WHERE order_id=full_orders.id) final_total FROM full_orders WHERE id=$1 FOR UPDATE',[data.orderId]);
   if(!order.rows.length)throw Error('Pedido no disponible.');if(order.rows[0].shipped_at)return;
   const parts=await c.query<{movement_id:string;branch_id:string;branch:string;status:string;waived_at:string|null;pieces:number;reviewed:boolean}>(`SELECT m.id::text movement_id,m.branch_id::text,b.name branch,m.status::text,x.waived_at,COALESCE((SELECT sum(quantity) FROM exit_lines WHERE movement_id=m.id),0)::int pieces,EXISTS(SELECT 1 FROM full_exit_reviews WHERE movement_id=m.id) reviewed FROM full_order_exits x JOIN inventory_movements m ON m.id=x.movement_id AND m.branch_id=x.branch_id JOIN branches b ON b.id=x.branch_id WHERE x.order_id=$1 ORDER BY m.id FOR UPDATE OF m,x`,[data.orderId]);
@@ -41,6 +41,7 @@ export async function closeFullShipment(u:SessionUser,raw:unknown,requestId:stri
     const lines=await c.query('SELECT 1 FROM exit_lines WHERE movement_id=$1 LIMIT 1',[p.movement_id]);
     if(!lines.rows.length){await c.query('UPDATE full_order_exits SET waived_at=now(),waived_by=$1 WHERE movement_id=$2',[u.id,p.movement_id]);await c.query("UPDATE inventory_movements SET status='CANCELLED',updated_at=now() WHERE id=$1",[p.movement_id]);await c.query(`INSERT INTO audit_events(user_id,branch_id,movement_id,action,new_value) VALUES($1,$2,$3,'FULL_NO_CONTRIBUTION',$4::jsonb)`,[u.id,p.branch_id,p.movement_id,JSON.stringify({...data,automatic:true})]);continue;}
    }
+   if(finalTotal==null&&p.branch==='Plaza del Audio'&&p.status==='DRAFT'&&p.pieces>0){await closePlazaContributionForFull(c,u,data.orderId,p.movement_id);continue;}
    if(!['CLOSED','PENDING_POS','POS_REGISTERED','POS_RECONCILED','POS_CORRECTION_PENDING'].includes(p.status))throw Error('Termina las capturas o marca Sin aportación antes de cerrar.');
   }
   if(finalTotal!=null){const snapshot=await (await import('./full-final-count')).plazaSnapshotSql;const current=await c.query(snapshot,[data.orderId]);await c.query('UPDATE full_final_counts SET plaza_snapshot=$2::jsonb WHERE order_id=$1',[data.orderId,JSON.stringify(current.rows)]);}

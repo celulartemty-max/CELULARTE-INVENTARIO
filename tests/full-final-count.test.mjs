@@ -5,12 +5,14 @@ import {createRequire} from 'node:module';
 import vm from 'node:vm';
 const require=createRequire(import.meta.url),ts=require('typescript'),read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-function fixture({permitted=true,registration=true,allowed=true,shipped=false,legacy=false,reviewed=false,previous=null,status='POS_REGISTERED',empty=false,waived=false,unsafe=false}={}){
+function fixture({permitted=true,registration=true,allowed=true,actorBranch=id(2),shipped=false,legacy=false,reviewed=false,previous=null,status='POS_REGISTERED',empty=false,waived=false,unsafe=false}={}){
  const queries=[],plaza=[{movement_id:id(6),status,waived_at:waived?'before':null,current_version:1,lines:empty?[]:[{product_id:id(3),quantity:534}]}];
  let final=previous?{...previous,split_confirmed:previous.split_confirmed??true}:null;
  let lines=previous?.lines??[];
  const c={query:async(sql,args)=>{queries.push({sql,args});let rows=[];
- if(sql.startsWith('SELECT id::text FROM branches'))rows=[{id:sql.includes('Plaza del Audio')?id(5):id(2)}];
+ if(sql.startsWith('SELECT id::text,name FROM branches'))rows=[{id:id(2),name:'Treviño'},{id:id(5),name:'Plaza del Audio'}];
+ else if(sql.includes('NOT EXISTS(SELECT 1 FROM full_order_exits other'))rows=[{}];
+ else if(sql.startsWith('SELECT id::text FROM branches'))rows=[{id:sql.includes('Plaza del Audio')?id(5):id(2)}];
  else if(sql.startsWith('SELECT shipped_at'))rows=[{shipped_at:shipped?'now':null}];
  else if(sql.startsWith('SELECT f.order_id::text'))rows=final?[final]:[];
  else if(sql.startsWith('SELECT l.product_id::text'))rows=lines;
@@ -29,8 +31,9 @@ function fixture({permitted=true,registration=true,allowed=true,shipped=false,le
  else if(sql.includes("'FULL_FINAL_COUNT_SAVED'"))final.split_confirmed=true;
  else if(!/^(INSERT|UPDATE)/.test(sql))throw Error('Unexpected SQL '+sql);
  return {rows,rowCount:rows.length};}};
- const mocks={'server-only':{},'@/lib/db':{withTransaction:fn=>fn(c)},'@/lib/auth/authorization':{assertBranchAccess:async()=>{if(!allowed)throw Error('BRANCH');},getAuthorizedBranchIds:async()=>[id(2)]},'@/lib/auth/special-permissions':{requireSystemRegistration:async()=>{if(!registration)throw Error('REGISTER');}},'./full-orders':{requireFullAccess:async()=>{if(!permitted)throw Error('MODULE');}},'./exits':{closePlazaContributionForFull:async(c,u,o,m)=>{assert.equal(o,id(1));assert.equal(m,id(6));plaza[0].status='CLOSED';}},'./full-workflow-request':{runFullWorkflow:async(u,r,a,d,fn)=>fn(c)}};
- const m={exports:{}};vm.runInNewContext('(function(require,module,exports){'+ts.transpileModule(read('lib/inventory/full-final-count.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText+'})',{Map,Set,JSON,Error})(n=>mocks[n]??require(n),m,m.exports);
+ const mocks={'server-only':{},'@/lib/db':{withTransaction:fn=>fn(c)},'@/lib/auth/authorization':{assertBranchAccess:async()=>{if(!allowed)throw Error('BRANCH');},getAuthorizedBranchIds:async()=>allowed?[actorBranch]:[],hasModulePermission:async()=>permitted},'@/lib/auth/special-permissions':{requireSystemRegistration:async()=>{if(!registration)throw Error('REGISTER');}},'./full-orders':{requireFullAccess:async()=>{if(!permitted)throw Error('MODULE');}},'./exits':{closePlazaContributionForFull:async(c,u,o,m)=>{assert.equal(o,id(1));assert.equal(m,id(6));plaza[0].status='CLOSED';}},'./full-workflow-request':{runFullWorkflow:async(u,r,a,d,fn)=>fn(c)}};
+ const load=(path)=>{const m={exports:{}};vm.runInNewContext('(function(require,module,exports){'+ts.transpileModule(read(path),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText+'})',{Map,Set,JSON,Error})(n=>mocks[n]??require(n),m,m.exports);return m.exports;};
+ mocks['./full-close-access']=load('lib/inventory/full-close-access.ts');const m={exports:load('lib/inventory/full-final-count.ts')};
  return {...m.exports,queries,plaza,user:{id:id(9),role:'OPERATIVE'}};
 }
 const payload={orderId:id(1),previousRevision:0,lines:[{productId:id(3),quantity:628,trevinoQuantity:94}],reason:'Conteo físico'};
@@ -61,3 +64,5 @@ test('missing explicit Treviño, greater than FULL, and registered/unsafe empty 
  const g=fixture({empty:true,status:'DRAFT',unsafe:true});await assert.rejects(g.saveFinalCount(g.user,{...payload,lines:[{productId:id(3),quantity:176,trevinoQuantity:0}]},id(8)),/registro/);
  assert.ok(!g.queries.some(q=>/^(INSERT|UPDATE|DELETE)/.test(q.sql)));
 });
+
+test('Plaza-only operator saves FULL with Treviño contribution, without general Treviño access',async()=>{const f=fixture({actorBranch:id(5)});await f.saveFinalCount(f.user,payload,id(8));const q=f.queries.find(q=>q.sql.startsWith('INSERT INTO full_final_count_lines'));assert.deepEqual(Array.from(q.args),[id(1),id(3),628,534]);});

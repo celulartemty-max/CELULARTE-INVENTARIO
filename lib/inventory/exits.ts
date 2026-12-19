@@ -1,5 +1,6 @@
 import { requireSystemRegistration } from '@/lib/auth/special-permissions';
 import "server-only";
+import {assertFullCloseAccess} from "./full-close-access";
 import {assertFullOpen,lockFullForMovement} from "./full-shipping-lock";
 import type { PoolClient } from "@neondatabase/serverless";
 import { withTransaction } from "@/lib/db";
@@ -15,13 +16,10 @@ export async function saveExitLine(u:SessionUser,id:string,x:{lineId?:string;pro
 export async function deleteExitLine(u:SessionUser,id:string,lineId:string){return withTransaction(async c=>{const m=await lock(c,u,id);if(!canEditReception(u.role,m.status))throw new Error('LOCKED');if((await c.query('SELECT 1 FROM full_exit_reviews WHERE movement_id=$1',[id])).rows.length)throw Error('La salida ya fue revisada en Treviño. Ajusta las aportaciones desde el pedido FULL.');const before=m.status==='DRAFT'?null:await snap(c,id);const q=await c.query("DELETE FROM exit_lines WHERE id=$1 AND movement_id=$2",[lineId,id]);if(!q.rowCount)throw new Error('LINE_NOT_FOUND');if(before)await correction(c,u,m,before,'MASTER_EXIT_DELETE')})}
 export async function closeExit(u:SessionUser,id:string){return withTransaction(c=>closeExitInTransaction(c,u,id))}
 export async function closeExitInTransaction(c:PoolClient,u:SessionUser,id:string){return closeLockedExit(c,u,await lock(c,u,id))}
-// Only the final-count workflow may close an existing Plaza FULL contribution on
-// behalf of Treviño. Never substitute this for normal exit authorization.
+// Only the FULL-close workflow may close an existing Plaza contribution.
+// Never substitute this for normal exit authorization.
 export async function closePlazaContributionForFull(c:PoolClient,u:SessionUser,orderId:string,id:string){
- if(!await hasModulePermission(u,'SALIDAS'))throw Error('Sin permiso de Salidas.');
- const branch=(await c.query<{id:string}>("SELECT id::text FROM branches WHERE name='Treviño' AND status::text='ACTIVE'")).rows;
- if(branch.length!==1)throw Error('Treviño no disponible.');
- await assertBranchAccess(u,branch[0].id);
+ const access=await assertFullCloseAccess(c,u,orderId);
  await assertFullOpen(c,orderId);
  const q=await c.query<M>(`SELECT m.id::text,m.branch_id::text,m.status::text AS status,m.pos_registered_at,m.current_version
  FROM full_order_exits x JOIN inventory_movements m ON m.id=x.movement_id AND m.branch_id=x.branch_id
@@ -35,7 +33,7 @@ export async function closePlazaContributionForFull(c:PoolClient,u:SessionUser,o
  const m=q.rows[0];
  if(!m||m.status!=='DRAFT'||m.pos_registered_at)throw Error('Aportación de Plaza no disponible para cerrar este FULL.');
  await closeLockedExit(c,u,m);
- await c.query("INSERT INTO audit_events(user_id,branch_id,movement_id,action,new_value) VALUES($1,$2,$3,'FULL_PLAZA_CONTRIBUTION_CLOSED',$4::jsonb)",[u.id,m.branch_id,m.id,JSON.stringify({orderId,authorizedBranchId:branch[0].id})]);
+ await c.query("INSERT INTO audit_events(user_id,branch_id,movement_id,action,new_value) VALUES($1,$2,$3,'FULL_PLAZA_CONTRIBUTION_CLOSED',$4::jsonb)",[u.id,m.branch_id,m.id,JSON.stringify({orderId,authorizedBranchId:access.authorizedBranchId})]);
 }
 async function closeLockedExit(c:PoolClient,u:SessionUser,m:M){const id=m.id;if(m.status!=='DRAFT')throw new Error('ALREADY_CLOSED');const q=await c.query<{n:number}>("SELECT count(*)::int n FROM exit_lines WHERE movement_id=$1",[id]);if(q.rows[0].n<1)throw new Error('EXIT_WITHOUT_LINES');await c.query("UPDATE inventory_movements SET status='CLOSED',closed_by=$1,closed_at=now(),updated_at=now() WHERE id=$2",[u.id,id]);const s=await snap(c,id);await c.query("INSERT INTO movement_versions(movement_id,version,snapshot,created_by) VALUES($1,1,$2::jsonb,$3) ON CONFLICT DO NOTHING",[id,JSON.stringify(s.snapshot),u.id]);await c.query("INSERT INTO audit_events(user_id,branch_id,movement_id,action,new_value) VALUES($1,$2,$3,'EXIT_CLOSED',$4::jsonb)",[u.id,m.branch_id,id,JSON.stringify(s.snapshot)])}
 export async function registerExitPos(u:SessionUser,id:string){await requireSystemRegistration(u);return withTransaction(async c=>{const m=await lock(c,u,id,false),corr=canRegisterPosCorrection(m.status,m.pos_registered_at);if(!corr&&!canRegisterPos(m.status,m.pos_registered_at))throw new Error('POS_NOT_ALLOWED');await c.query("UPDATE inventory_movements SET status=$1::movement_status,pos_registered_by=$2,pos_registered_at=now(),updated_at=now() WHERE id=$3",[corr?'POS_RECONCILED':'POS_REGISTERED',u.id,id]);await c.query("INSERT INTO pos_registration_events(movement_id,branch_id,event_type,movement_version,user_id) VALUES($1,$2,$3::pos_event_type,$4,$5)",[id,m.branch_id,corr?'CORRECTION':'INITIAL',m.current_version,u.id]);await c.query("INSERT INTO audit_events(user_id,branch_id,movement_id,action) VALUES($1,$2,$3,$4)",[u.id,m.branch_id,id,corr?'EXIT_POS_CORRECTION_REGISTERED':'EXIT_POS_REGISTERED'])})}
