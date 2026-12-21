@@ -10,8 +10,10 @@ import {requireFullAccess} from './full-orders';
 import {assertFullCloseAccess} from './full-close-access';
 import {closePlazaContributionForFull} from './exits';
 import {runFullWorkflow} from './full-workflow-request';
+import {shipFullInTransaction} from './full-shipping';
 
 const uuid=z.string().uuid();
+const closeCountSchema=z.object({orderId:uuid,previousRevision:z.number().int().min(0),closeFromContributions:z.literal(true),lines:z.array(z.object({productId:uuid,quantity:z.number().int().min(0).max(10000000)}).strict()).min(1).max(500).refine(a=>new Set(a.map(l=>l.productId)).size===a.length),reason:z.string().trim().min(1).max(500)}).strict();
 export const finalCountSchema=z.object({orderId:uuid,previousRevision:z.number().int().min(0),lines:z.array(z.object({productId:uuid,quantity:z.number().int().min(0).max(10000000),trevinoQuantity:z.number().int().min(0).max(10000000)}).strict().refine(l=>l.trevinoQuantity<=l.quantity,{message:'Treviño no puede superar el total FULL.'})).min(1).max(500).refine(a=>new Set(a.map(l=>l.productId)).size===a.length),reason:z.string().trim().min(1).max(500)}).strict();
 export const plazaSnapshotSql=`SELECT x.movement_id::text,m.status::text,x.waived_at::text,m.current_version,
  COALESCE((SELECT jsonb_agg(jsonb_build_object('product_id',q.product_id,'quantity',q.quantity) ORDER BY q.product_id) FROM (SELECT product_id,sum(quantity)::int quantity FROM exit_lines WHERE movement_id=m.id GROUP BY product_id) q),'[]'::jsonb) lines
@@ -66,8 +68,9 @@ async function captureMissingPlaza(c:PoolClient,u:SessionUser,orderId:string,des
  await c.query("INSERT INTO audit_events(user_id,branch_id,movement_id,action,previous_value,new_value) VALUES($1,$2,$3,'FULL_PLAZA_CAPTURED_FROM_SPLIT',$4::jsonb,$5::jsonb)",[u.id,branch,id,JSON.stringify(previous),JSON.stringify({orderId,lines:lines.map(([productId,quantity])=>({productId,quantity}))})]);
 }
 export async function saveFinalCount(u:SessionUser,raw:unknown,requestId:string){
- await requireFullAccess(u);const d=finalCountSchema.parse(raw);
- return runFullWorkflow(u,requestId,'finalCount',d,async c=>{
+ await requireFullAccess(u);const input=z.union([finalCountSchema,closeCountSchema]).parse(raw);
+ return runFullWorkflow(u,requestId,'finalCount',input,async c=>{
+  const d=input;
   const access=await assertFullCloseAccess(c,u,d.orderId);
   const branch=access.trevinoId;if(!branch)throw Error('Treviño no disponible.');
   const o=(await c.query<{shipped_at:string|null}>('SELECT shipped_at FROM full_orders WHERE id=$1 FOR UPDATE',[d.orderId])).rows[0];if(!o||o.shipped_at)throw Error('El FULL ya se envió o no está disponible.');
@@ -78,9 +81,29 @@ export async function saveFinalCount(u:SessionUser,raw:unknown,requestId:string)
   if((await c.query('SELECT 1 FROM full_exit_reviews WHERE order_id=$1 LIMIT 1',[d.orderId])).rows.length)throw Error('Este FULL tiene una revisión anterior. Requiere revisar su historial antes de usar el ajuste global.');
   const total=d.lines.reduce((n,l)=>n+l.quantity,0);if(total<1||total>10000000)throw Error('Captura un total final entre 1 y 10,000,000.');
   const finals=new Map(d.lines.map(l=>[l.productId,l.quantity]));
-  const desiredPlaza=new Map(d.lines.map(l=>[l.productId,l.quantity-l.trevinoQuantity]));
   let plaza=(await c.query<Plaza>(plazaSnapshotSql,[d.orderId])).rows;
   const existing=plazaTotals(plaza);
+  let splitLines:z.infer<typeof finalCountSchema>['lines'];
+  if('closeFromContributions' in d){
+   const captured=(await c.query<{waived_at:string|null;lines:{product_id:string;quantity:number}[]}>(`SELECT x.waived_at::text,COALESCE((SELECT jsonb_agg(jsonb_build_object('product_id',q.product_id,'quantity',q.quantity)) FROM (SELECT product_id,sum(quantity)::int quantity FROM exit_lines WHERE movement_id=m.id GROUP BY product_id) q),'[]'::jsonb) lines FROM full_order_exits x JOIN inventory_movements m ON m.id=x.movement_id WHERE x.order_id=$1 AND x.branch_id=$2 ORDER BY x.movement_id FOR UPDATE OF m,x`,[d.orderId,branch])).rows;
+   const trevino=new Map<string,number>();for(const p of captured)for(const l of p.lines)trevino.set(l.product_id,(trevino.get(l.product_id)??0)+l.quantity);
+   const trevinoZero=captured.length>0&&captured.every(p=>p.waived_at&&p.lines.length===0);
+   const plazaZero=plaza.length>0&&plaza.every(p=>p.waived_at&&p.lines.length===0);
+   splitLines=d.lines.map(l=>{
+    const p=existing.get(l.productId)??0;
+    let t:number;
+    if(trevinoZero){if(plazaZero&&l.quantity>0)throw Error('Ambas sucursales confirmaron 0 piezas. Revisa el pedido.');if(existing.size&&p!==l.quantity)throw Error('Treviño confirmó 0 piezas. Revisa la aportación de Plaza en el pedido.');t=0;}
+    else if(existing.size||plazaZero){if(p>l.quantity)throw Error('El total FULL no puede ser menor que las piezas registradas de Plaza. Revisa el pedido.');t=l.quantity-p;}
+    else if(trevino.has(l.productId)){t=trevino.get(l.productId)!;}
+    else if(before?.split_confirmed&&!before.stale&&before.lines.some(b=>b.product_id===l.productId&&b.plaza_quantity===0)){t=l.quantity;}
+    else if(l.quantity===0){t=0;}
+    else throw Error('Registra la aportación de una sucursal o confirma 0 piezas en el pedido antes de cerrar.');
+    if(t>l.quantity)throw Error('El total FULL es menor que la aportación registrada de Treviño. Revisa el pedido.');
+    return {...l,trevinoQuantity:t};
+   });
+   if([...trevino].some(([id,q])=>q>0&&!finals.has(id)))throw Error('Falta un producto capturado en Treviño. Revisa el total FULL.');
+  }else{splitLines=d.lines;}
+  const desiredPlaza=new Map(splitLines.map(l=>[l.productId,l.quantity-l.trevinoQuantity]));
   const products=[...new Set([...existing.keys(),...finals.keys(),...(before?.lines.map(l=>l.product_id)??[])])].sort();
   const valid=(await c.query('SELECT id FROM products WHERE id=ANY($1::uuid[])',[products])).rows;if(valid.length!==products.length)throw Error('Hay un estilo no disponible.');
   // Never infer Treviño from an absent Plaza capture. The explicit split can
@@ -103,10 +126,11 @@ export async function saveFinalCount(u:SessionUser,raw:unknown,requestId:string)
    const old=(await c.query('SELECT * FROM exit_lines WHERE movement_id=$1',[draft.id])).rows;
    if(old.length){await c.query("INSERT INTO audit_events(user_id,branch_id,movement_id,action,previous_value,new_value) VALUES($1,$2,$3,'FULL_DRAFT_SUPERSEDED',$4::jsonb,$5::jsonb)",[u.id,branch,draft.id,JSON.stringify(old),JSON.stringify({orderId:d.orderId,revision})]);await c.query('DELETE FROM exit_lines WHERE movement_id=$1',[draft.id]);}
   }
-  await c.query(`INSERT INTO audit_events(user_id,branch_id,action,previous_value,new_value) VALUES($1,$2,'FULL_FINAL_COUNT_SAVED',$3::jsonb,$4::jsonb)`,[u.id,branch,JSON.stringify(before),JSON.stringify({...d,revision,total,plaza,explicitBranchSplit:true})]);
+  await c.query(`INSERT INTO audit_events(user_id,branch_id,action,previous_value,new_value) VALUES($1,$2,'FULL_FINAL_COUNT_SAVED',$3::jsonb,$4::jsonb)`,[u.id,branch,JSON.stringify(before),JSON.stringify({...d,lines:splitLines,revision,total,plaza,explicitBranchSplit:true})]);
   const saved=await readFinalCount(c,d.orderId);
   if(!saved||!saved.split_confirmed||saved.revision!==revision||saved.total!==total||saved.lines.reduce((n,l)=>n+l.final_quantity,0)!==total||saved.lines.some(l=>l.final_quantity!==(finals.get(l.product_id)??0)||l.plaza_quantity!==(desiredPlaza.get(l.product_id)??0)))throw Error('El conteo guardado no coincide con el capturado. No se aplicaron cambios.');
-  return {revision,total:saved.total};
+  if('closeFromContributions' in d){await shipFullInTransaction(c,u,{orderId:d.orderId});}
+  return {revision,total:saved.total, ...('closeFromContributions' in d?{shipped:true}:{})};
  });
 }
 async function requireConfirmedSplitForRegistration(c:PoolClient,f:FinalCount){

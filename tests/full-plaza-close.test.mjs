@@ -67,7 +67,7 @@ test('scoped close fails without module or Treviño, in other orders, non-FULL o
 });
 test('final-count path passes the same order and transaction; normal close retains generic access check',()=>{
  const f=read('lib/inventory/full-final-count.ts'),w=read('lib/inventory/full-workflow-request.ts'),db=read('lib/db.ts');
- assert.match(f,/runFullWorkflow\(u,requestId,'finalCount',d,async c=>/);
+ assert.match(f,/runFullWorkflow\(u,requestId,'finalCount',input,async c=>/);
  assert.match(f,/closePlazaContributionForFull\(c,u,d\.orderId,p\.movement_id\)/);
  assert.match(w,/return withTransaction\(async c=>/);
  assert.match(db,/await client\.query\("BEGIN"\)/);

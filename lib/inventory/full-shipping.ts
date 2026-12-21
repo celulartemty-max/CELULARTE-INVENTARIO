@@ -1,5 +1,6 @@
 import 'server-only';
 import {z} from 'zod';
+import type {PoolClient} from '@neondatabase/serverless';
 import {assertBranchAccess} from '@/lib/auth/authorization';
 import type {SessionUser} from '@/lib/auth/types';
 import {requireFullAccess} from './full-orders';
@@ -26,7 +27,9 @@ export async function waiveFullContribution(u:SessionUser,raw:unknown,requestId:
 }
 export async function closeFullShipment(u:SessionUser,raw:unknown,requestId:string){
  await requireFullAccess(u);const data=orderSchema.parse(raw);
- return runFullWorkflow(u,requestId,'ship',data,async c=>{
+ return runFullWorkflow(u,requestId,'ship',data,c=>shipFullInTransaction(c,u,data));
+}
+export async function shipFullInTransaction(c:PoolClient,u:SessionUser,data:{orderId:string}){
   await assertFullCloseAccess(c,u,data.orderId);
   const order=await c.query<{shipped_at:string|null;expected_pieces:number|null;final_total:number|null}>('SELECT shipped_at,expected_pieces,(SELECT total FROM full_final_counts WHERE order_id=full_orders.id) final_total FROM full_orders WHERE id=$1 FOR UPDATE',[data.orderId]);
   if(!order.rows.length)throw Error('Pedido no disponible.');if(order.rows[0].shipped_at)return;
@@ -50,5 +53,4 @@ export async function closeFullShipment(u:SessionUser,raw:unknown,requestId:stri
   if(finalTotal==null&&order.rows[0].expected_pieces!==null&&total!==order.rows[0].expected_pieces)throw Error('El total no coincide con el FULL. MASTER debe ajustar el total antes de enviarlo.');
   await c.query('UPDATE full_orders SET shipped_at=now(),shipped_by=$1 WHERE id=$2',[u.id,data.orderId]);
   for(const p of parts.rows)await c.query(`INSERT INTO audit_events(user_id,branch_id,movement_id,action,new_value) VALUES($1,$2,$3,'FULL_SHIPPED',$4::jsonb)`,[u.id,p.branch_id,p.movement_id,JSON.stringify({...data,total})]);
- });
 }

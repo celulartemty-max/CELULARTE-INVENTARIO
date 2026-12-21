@@ -5,8 +5,8 @@ import {createRequire} from 'node:module';
 import vm from 'node:vm';
 const require=createRequire(import.meta.url),ts=require('typescript'),read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-function fixture({permitted=true,registration=true,allowed=true,actorBranch=id(2),shipped=false,legacy=false,reviewed=false,previous=null,status='POS_REGISTERED',empty=false,waived=false,unsafe=false}={}){
- const queries=[],plaza=[{movement_id:id(6),status,waived_at:waived?'before':null,current_version:1,lines:empty?[]:[{product_id:id(3),quantity:534}]}];
+function fixture({permitted=true,registration=true,allowed=true,actorBranch=id(2),shipped=false,legacy=false,reviewed=false,previous=null,status='POS_REGISTERED',empty=false,waived=false,unsafe=false,trevino=[],trevinoWaived=false,plazaQty=534}={}){
+ const queries=[],plaza=[{movement_id:id(6),status,waived_at:waived?'before':null,current_version:1,lines:empty?[]:[{product_id:id(3),quantity:plazaQty}]}];
  let final=previous?{...previous,split_confirmed:previous.split_confirmed??true}:null;
  let lines=previous?.lines??[];
  const c={query:async(sql,args)=>{queries.push({sql,args});let rows=[];
@@ -17,6 +17,7 @@ function fixture({permitted=true,registration=true,allowed=true,actorBranch=id(2
  else if(sql.startsWith('SELECT f.order_id::text'))rows=final?[final]:[];
  else if(sql.startsWith('SELECT l.product_id::text'))rows=lines;
  else if(sql.startsWith('SELECT x.movement_id'))rows=plaza;
+ else if(sql.startsWith('SELECT x.waived_at::text'))rows=[{waived_at:trevinoWaived?'before':null,lines:trevino}];
  else if(sql.startsWith('SELECT 1 FROM full_order_exits'))rows=legacy?[{}]:[];
  else if(sql.startsWith('SELECT 1 FROM full_exit_reviews'))rows=reviewed?[{}]:[];
  else if(sql.startsWith('SELECT id FROM products'))rows=args[0].map(id=>({id}));
@@ -31,7 +32,7 @@ function fixture({permitted=true,registration=true,allowed=true,actorBranch=id(2
  else if(sql.includes("'FULL_FINAL_COUNT_SAVED'"))final.split_confirmed=true;
  else if(!/^(INSERT|UPDATE)/.test(sql))throw Error('Unexpected SQL '+sql);
  return {rows,rowCount:rows.length};}};
- const mocks={'server-only':{},'@/lib/db':{withTransaction:fn=>fn(c)},'@/lib/auth/authorization':{assertBranchAccess:async()=>{if(!allowed)throw Error('BRANCH');},getAuthorizedBranchIds:async()=>allowed?[actorBranch]:[],hasModulePermission:async()=>permitted},'@/lib/auth/special-permissions':{requireSystemRegistration:async()=>{if(!registration)throw Error('REGISTER');}},'./full-orders':{requireFullAccess:async()=>{if(!permitted)throw Error('MODULE');}},'./exits':{closePlazaContributionForFull:async(c,u,o,m)=>{assert.equal(o,id(1));assert.equal(m,id(6));plaza[0].status='CLOSED';}},'./full-workflow-request':{runFullWorkflow:async(u,r,a,d,fn)=>fn(c)}};
+ const mocks={'server-only':{},'@/lib/db':{withTransaction:fn=>fn(c)},'@/lib/auth/authorization':{assertBranchAccess:async()=>{if(!allowed)throw Error('BRANCH');},getAuthorizedBranchIds:async()=>allowed?[actorBranch]:[],hasModulePermission:async()=>permitted},'@/lib/auth/special-permissions':{requireSystemRegistration:async()=>{if(!registration)throw Error('REGISTER');}},'./full-orders':{requireFullAccess:async()=>{if(!permitted)throw Error('MODULE');}},'./exits':{closePlazaContributionForFull:async(c,u,o,m)=>{assert.equal(o,id(1));assert.equal(m,id(6));plaza[0].status='CLOSED';}},'./full-shipping':{shipFullInTransaction:async(client,u,d)=>{assert.equal(client,c);assert.equal(d.orderId,id(1));queries.push({sql:'SHIP_SAME_TRANSACTION'});}},'./full-workflow-request':{runFullWorkflow:async(u,r,a,d,fn)=>fn(c)}};
  const load=(path)=>{const m={exports:{}};vm.runInNewContext('(function(require,module,exports){'+ts.transpileModule(read(path),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText+'})',{Map,Set,JSON,Error})(n=>mocks[n]??require(n),m,m.exports);return m.exports;};
  mocks['./full-close-access']=load('lib/inventory/full-close-access.ts');const m={exports:load('lib/inventory/full-final-count.ts')};
  return {...m.exports,queries,plaza,user:{id:id(9),role:'OPERATIVE'}};
@@ -66,3 +67,20 @@ test('missing explicit Treviño, greater than FULL, and registered/unsafe empty 
 });
 
 test('Plaza-only operator saves FULL with Treviño contribution, without general Treviño access',async()=>{const f=fixture({actorBranch:id(5)});await f.saveFinalCount(f.user,payload,id(8));const q=f.queries.find(q=>q.sql.startsWith('INSERT INTO full_final_count_lines'));assert.deepEqual(Array.from(q.args),[id(1),id(3),628,534]);});
+
+const closePayload=(quantity=563)=>({orderId:id(1),previousRevision:0,closeFromContributions:true,lines:[{productId:id(3),quantity}],reason:'Cierre FULL'});
+test('300 Plaza + 263 Treviño: total-only closure derives difference and ships in same transaction',async()=>{
+ const f=fixture({plazaQty:300});const result=await f.saveFinalCount(f.user,closePayload(),id(8));
+ assert.equal(result.shipped,true);assert.equal(result.total,563);
+ const q=f.queries.find(q=>q.sql.startsWith('INSERT INTO full_final_count_lines'));assert.deepEqual(Array.from(q.args),[id(1),id(3),563,300]);assert.equal(f.queries.at(-1).sql,'SHIP_SAME_TRANSACTION');
+});
+test('missing Plaza uses previously captured Treviño quantity; zero confirmed Treviño assigns entire FULL to Plaza',async()=>{
+ for(const [opts,expected] of [[{empty:true,status:'DRAFT',trevino:[{product_id:id(3),quantity:263}]},300],[{empty:true,status:'DRAFT',trevinoWaived:true},563]]){
+ const f=fixture(opts);await f.saveFinalCount(f.user,closePayload(),id(8));assert.equal(f.plaza[0].lines[0].quantity,expected);assert.equal(f.queries.at(-1).sql,'SHIP_SAME_TRANSACTION');
+ }
+});
+test('ambiguous source, conflicting zero, or total less than recorded Plaza fail before any writes',async()=>{
+ for(const [opts,qty] of [[{empty:true,status:'DRAFT'},563],[{plazaQty:300},299],[{plazaQty:300,trevinoWaived:true},563],[{empty:true,waived:true,status:'CANCELLED',trevinoWaived:true},563]]){
+ const f=fixture(opts);await assert.rejects(f.saveFinalCount(f.user,closePayload(qty),id(8)));assert.ok(!f.queries.some(q=>/^(INSERT|UPDATE|DELETE|SHIP)/.test(q.sql)));
+ }
+});
