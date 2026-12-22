@@ -2,11 +2,10 @@
 import {useRef,useState,useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 type Style={id:string;name:string};
-type Line={productId:string;quantity:number};
-export default function FinalCount({orderId,revision,initial,products}:{orderId:string;revision:number;initial:Line[];products:Style[]}){
+export default function FinalCount({orderId,revision,initialProductIds,products}:{orderId:string;revision:number;initialProductIds:string[];products:Style[]}){
  const router=useRouter(),lock=useRef(false),token=useRef<{key:string,id:string}|null>(null),[busy,setBusy]=useState(false),[refreshing,startRefresh]=useTransition(),[error,setError]=useState('');
- const [lines,setLines]=useState(initial.map(l=>({productId:l.productId,quantity:l.quantity?String(l.quantity):''})));
- const [adding,setAdding]=useState(initial.length===0),disabled=busy||refreshing;
+ const [lines,setLines]=useState(initialProductIds.map(productId=>({productId,quantity:''})));
+ const [adding,setAdding]=useState(initialProductIds.length===0),disabled=busy||refreshing;
  const total=lines.reduce((n,l)=>n+(Number(l.quantity)||0),0);
  const valid=lines.length>0&&lines.every(l=>l.productId&&l.quantity!==''&&Number.isInteger(Number(l.quantity))&&Number(l.quantity)>=0&&Number(l.quantity)<=10000000)&&total>0&&total<=10000000;
  return <form className="formGrid fullCloseForm" onSubmit={async e=>{e.preventDefault();if(lock.current||disabled||!valid)return;
@@ -23,7 +22,7 @@ export default function FinalCount({orderId,revision,initial,products}:{orderId:
  {adding&&<label>Elegir producto<select value="" disabled={disabled} onChange={e=>{if(e.target.value){setLines([...lines,{productId:e.target.value,quantity:''}]);setAdding(false);}}}><option value="">Selecciona un producto…</option>{products.filter(p=>!lines.some(l=>l.productId===p.id)).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
  {lines.map((line,i)=><div key={line.productId} className="fullCloseLine">
  <strong>{products.find(p=>p.id===line.productId)?.name||line.productId}</strong>
- <label>Total de piezas<input aria-label={'Total de piezas de '+(products.find(p=>p.id===line.productId)?.name||line.productId)} type="number" min={0} max={10000000} step={1} required inputMode="numeric" disabled={disabled} value={line.quantity} onChange={e=>setLines(lines.map((l,k)=>k===i?{...l,quantity:e.target.value}:l))}/></label>
+ <label>Total de piezas<input placeholder="Total enviado" aria-label={'Total de piezas de '+(products.find(p=>p.id===line.productId)?.name||line.productId)} type="number" min={0} max={10000000} step={1} required inputMode="numeric" disabled={disabled} value={line.quantity} onChange={e=>setLines(lines.map((l,k)=>k===i?{...l,quantity:e.target.value}:l))}/></label>
  <button type="button" aria-label="Quitar producto" disabled={disabled} onClick={()=>setLines(lines.filter((_,k)=>k!==i))}>×</button>
  </div>)}
  {error&&<p role="alert">{error}</p>}

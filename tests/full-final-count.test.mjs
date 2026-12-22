@@ -84,3 +84,18 @@ test('ambiguous source, conflicting zero, or total less than recorded Plaza fail
  const f=fixture(opts);await assert.rejects(f.saveFinalCount(f.user,closePayload(qty),id(8)));assert.ok(!f.queries.some(q=>/^(INSERT|UPDATE|DELETE|SHIP)/.test(q.sql)));
  }
 });
+
+test('closing screen suggests products only and never prefills an accumulated branch quantity',()=>{
+ const page=read('app/(app)/salidas/pedidos/[orderId]/page.tsx'),form=read('app/(app)/salidas/pedidos/[orderId]/final-count.tsx');
+ assert.match(page,/initialProductIds=\[\.\.\.new Set/);
+ assert.match(page,/initialProductIds=\{initialProductIds\}/);
+ assert.doesNotMatch(page,/draftTotals/);
+ assert.match(form,/initialProductIds\.map\(productId=>\(\{productId,quantity:''\}\)\)/);
+ assert.match(form,/l\.quantity!==''/);
+});
+test('145 Plaza and draft 194 Treviño: entered physical total 194 stays 194, only 49 attributed to Treviño',async()=>{
+ const f=fixture({plazaQty:145,trevino:[{product_id:id(3),quantity:194}]});
+ const result=await f.saveFinalCount(f.user,closePayload(194),id(8));assert.equal(result.total,194);
+ const q=f.queries.find(q=>q.sql.startsWith('INSERT INTO full_final_count_lines'));assert.deepEqual(Array.from(q.args),[id(1),id(3),194,145]);
+ assert.equal(f.finalAdjustment([{...line(194),plaza_quantity:145}],'origin')[0].quantity,49);
+});

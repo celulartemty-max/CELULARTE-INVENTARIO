@@ -22,11 +22,10 @@ export default async function Page({params,searchParams}:{params:Promise<{orderI
  const order=rows[0],total=final?.total??rows.reduce((n,r)=>n+(r.status==='CANCELLED'?0:r.pieces),0);
  const expected=order.expected_pieces,difference=expected===null?null:total-expected;
  const pending=canRegister?(await registrationPending(user)).filter(r=>r.kind==='FULL_ADJUSTMENT'&&r.id===orderId):[];
- const plaza=new Map<string,number>();for(const l of review.lines)if(l.product_id)plaza.set(l.product_id,(plaza.get(l.product_id)??0)+l.quantity);
+ // Only suggest products. The physical FULL total must be entered independently of branch contributions.
  const draftIds=rows.filter(r=>review.canClose&&r.branch==='Treviño'&&r.status==='DRAFT'&&!r.waived_at).map(r=>r.movement_id);
- const draftLines=draftIds.length?await sql`SELECT product_id::text,sum(quantity)::int quantity FROM exit_lines WHERE movement_id=ANY(${draftIds}::uuid[]) GROUP BY product_id`:[];
- const draftTotals=new Map<string,number>(draftLines.map(l=>[String(l.product_id),Number(l.quantity)] as const));
- const initial=final?.lines.filter(l=>l.final_quantity>0).map(l=>({productId:l.product_id,quantity:l.final_quantity}))??[...new Set([...draftTotals.keys(),...plaza.keys()])].map(productId=>({productId,quantity:(draftTotals.get(productId)??0)+(plaza.get(productId)??0)}));
+ const draftLines=draftIds.length?await sql`SELECT DISTINCT product_id::text FROM exit_lines WHERE movement_id=ANY(${draftIds}::uuid[])`:[];
+ const initialProductIds=[...new Set([...draftLines.map(l=>String(l.product_id)),...review.lines.flatMap(l=>l.product_id?[l.product_id]:[]),...(final?.lines.filter(l=>l.final_quantity>0).map(l=>l.product_id)??[])])];
  const legacy=rows.some(r=>r.branch==='Treviño'&&(r.pos_registered_at||(!r.waived_at&&r.status!=='DRAFT')));
  const closing=(await searchParams).close==='1'&&!order.shipped_at&&review.canClose;
  const detailHref='/salidas/pedidos/'+orderId;
@@ -34,7 +33,7 @@ export default async function Page({params,searchParams}:{params:Promise<{orderI
  if(closing)return <div className="fullWorkspace fullOrderDetail">
   <Link href={detailHref}>← Volver al pedido</Link>
   <header className="fullOrderHeading"><small>FULL #{order.reference}</small><h1>Cerrar FULL</h1><p>{order.title}</p></header>
-  {!legacy&&<section className="card fullOrderBranch"><FinalCount key={final?.revision??0} orderId={orderId} revision={final?.revision??0} initial={initial} products={review.products}/>{final?.stale&&<p role="alert">Requiere revisión: cambió la aportación de Plaza.</p>}</section>}
+  {!legacy&&<section className="card fullOrderBranch"><FinalCount key={final?.revision??0} orderId={orderId} revision={final?.revision??0} initialProductIds={initialProductIds} products={review.products}/>{final?.stale&&<p role="alert">Requiere revisión: cambió la aportación de Plaza.</p>}</section>}
   {legacy&&<p>Este pedido conserva una salida anterior de Treviño. No se generará otro ajuste para evitar duplicarlo.</p>}
   {legacy&&<section className="card fullOrderBranch fullFinishPanel">
   {finishBranches.length>0&&<><small>Confirma únicamente las sucursales sin aportación para finalizar.</small>{finishBranches.map(r=><div className="fullFinishBranch" key={r.movement_id}><b>{r.branch}</b><ShippingAction orderId={orderId} movementId={r.movement_id}/></div>)}</>}
