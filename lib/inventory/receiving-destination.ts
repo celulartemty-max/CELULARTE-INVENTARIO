@@ -78,8 +78,7 @@ export async function destinationView(u: SessionUser, orderId: string): Promise<
         const smartState=new Map<string,{attempts:number;blocked:boolean;approved:boolean}>();
         for(const e of smartEvents){const key=String(e.box_id||'');if(!key)continue;const state=smartState.get(key)??{attempts:0,blocked:false,approved:false};if(e.action==='RECEIVING_DEST_SMART_ATTEMPT'){state.attempts++;state.approved=false;}if(e.action==='RECEIVING_DEST_SMART_BLOCKED')state.blocked=true;if(e.action==='RECEIVING_DEST_SMART_APPROVED'){state.blocked=false;state.approved=true;}smartState.set(key,state);}
         for(const b of boxes){const state=smartState.get(String(b.id));b.smart_attempts=state?.attempts??0;b.smart_blocked=state?.blocked??false;}
-        const reveal=boxes.filter(b=>!b.counted_at&&(b.smart_attempts??0)>=2&&!b.smart_blocked).map(b=>String(b.id));
-        if(reveal.length){const reference=(await c.query('SELECT id::text,carton_id::text,expected FROM receiving_items WHERE carton_id=ANY($1::uuid[])',[reveal])).rows;const byId=new Map(reference.map(x=>[String(x.id),x.expected]));for(const item of items){if(reveal.includes(String(item.carton_id))&&item.counted!==byId.get(String(item.id)))item.expected=byId.get(String(item.id));}}
+        // Expected quantities are only available after a completed count, for reviewers.
         const documents = review && boxes.some(b => b.received_at) ? (await c.query(`SELECT d.id::text,d.filename,EXISTS(SELECT 1 FROM audit_events a WHERE a.action='RECEIVING_PACKING_RESET' AND a.new_value->>'orderId'=d.order_id::text AND (a.new_value->'documentIds') ? d.id::text) previous FROM receiving_documents d WHERE d.order_id=$1 ORDER BY d.created_at,d.id`, [o.id])).rows : [];
         return { order, boxes, items, documents, review, canCount,countRequest,canRecount: u.role === 'MASTER'&&canCount };
     });
