@@ -1,13 +1,18 @@
 import '../full-orders.css';
 import './compact-list.css';
 import Link from 'next/link';
-import { requireUser } from '@/lib/auth/authorization';
-import { fullOrderRows,fullOrderStatus,type FullExit } from '@/lib/inventory/full-orders';
-export default async function Page({searchParams}:{searchParams:Promise<{page?:string;view?:string}>}){
+import {requireUser} from '@/lib/auth/authorization';
+import {fullOrderRows,fullOrderStatus,type FullExit} from '@/lib/inventory/full-orders';
+import FullOrderSearch from './order-search';
+import type {OrderCard} from './order-search-model';
+
+export default async function Page({searchParams}:{searchParams:Promise<{page?:string;view?:string;q?:string}>}){
  const query=await searchParams,page=/^\d+$/.test(query.page||'')?Math.min(Number(query.page),100000):0;
- const user=await requireUser(),rows=await fullOrderRows(user,undefined,page,query.view==='history');
+ const search=(typeof query.q==='string'?query.q:'').slice(0,160);
+ const user=await requireUser(),rows=await fullOrderRows(user,undefined,0,null,'',true);
  const groups=new Map<string,FullExit[]>();for(const row of rows)groups.set(row.id,[...(groups.get(row.id)||[]),row]);
- const history=query.view==='history';
+ // Send only the compact list fields, scoped by fullOrderRows. Filter before pagination.
+ const orders:OrderCard[]=[...groups].map(([id,parts])=>({id,reference:parts[0].reference,title:parts[0].title,history:!!parts[0].shipped_at,status:fullOrderStatus(parts),branches:parts.map(p=>p.branch==='Plaza del Audio'?'Plaza':p.branch).join(' + '),total:parts[0].final_total??parts.reduce((n,p)=>n+(p.status==='CANCELLED'?0:p.pieces),0)}));
  return <div className="fullWorkspace fullOrderList">
   <Link className="fullListBack" href="/salidas">← Salidas</Link>
   <h1>Gestión de Pedidos</h1>
@@ -15,19 +20,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{page?:s
    <Link href="/salidas/pedidos" aria-current="page">Mercado Libre</Link>
    <Link href="/salidas/pedidos/tiktok">TikTok</Link>
   </nav>
-  <nav className="fullListTabs" aria-label="Estado de los pedidos">
-   <Link href="/salidas/pedidos" aria-current={!history?'page':undefined}>Pendientes</Link>
-   <Link href="/salidas/pedidos?view=history" aria-current={history?'page':undefined}>Enviados</Link>
-  </nav>
-  {!groups.size&&<p>No hay pedidos en esta vista.</p>}
-  <div className="fullListRows">{[...groups].map(([id,parts])=>{
-   const total=parts[0].final_total??parts.reduce((n,p)=>n+(p.status==='CANCELLED'?0:p.pieces),0);
-   return <Link className="fullListRow" href={'/salidas/pedidos/'+id} key={id}>
-    <div className="fullListInfo"><small>FULL #{parts[0].reference}</small><h2>{parts[0].title}</h2><div className="fullListMeta"><span>{fullOrderStatus(parts)}</span><small>{parts.map(p=>p.branch==='Plaza del Audio'?'Plaza':p.branch).join(' + ')}</small></div></div>
-    <strong className="fullListCount">{total.toLocaleString('es-MX')} <small>pzas</small></strong><span className="fullListArrow" aria-hidden="true">›</span>
-   </Link>;
-  })}</div>
-  {user.role!=='MASTER'&&groups.size>0&&<p className="fullListScope">Cantidades de tus sucursales.</p>}
-  {(page>0||groups.size===50)&&<div className="fullListPagination">{page>0&&<Link href={'/salidas/pedidos?view='+(history?'history':'open')+'&page='+(page-1)}>← Anteriores</Link>}<small>Página {page+1}</small>{groups.size===50&&<Link href={'/salidas/pedidos?view='+(history?'history':'open')+'&page='+(page+1)}>Siguientes →</Link>}</div>}
+  <FullOrderSearch orders={orders} initialHistory={query.view==='history'} initialQuery={search} initialPage={page} scoped={user.role!=='MASTER'}/>
  </div>;
 }
+
