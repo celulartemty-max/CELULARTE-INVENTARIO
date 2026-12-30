@@ -170,3 +170,49 @@ main.receivingOrders>header{display:block}main.receivingOrders>header h1{margin:
 /* Three equal segments for shipment states; keep order tabs unchanged. */
 .receivingOrderStatusTabs[aria-label="Estado de embarques"]{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .receivingOrders .receivingOrderStatusTabs[aria-label="Estado de embarques"] button{min-width:0;width:100%;white-space:nowrap;padding:12px 4px;font-size:clamp(11px,3.4vw,14px)}
+
+/* Reception directory only: compact cards, native accessible controls and separate secondary actions. */
+.receiptPremiumDirectory{margin:20px 0 28px}
+.receiptPremiumToolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,230px);gap:12px;align-items:center}
+.receiptPremiumSearch{position:relative;min-width:0}
+.receiptPremiumDirectory .receiptPremiumToolbar input,.receiptPremiumDirectory .receiptPremiumToolbar select{box-sizing:border-box;display:block;width:100%;min-width:0;min-height:46px;border:1px solid #d5deea;border-radius:11px;background:#fff;color:#172d48;font:inherit;font-size:14px;line-height:1.4;padding:12px 14px;margin:0}
+.receiptPremiumDirectory .receiptPremiumToolbar input{padding-left:40px}
+.receiptSearchIcon{width:13px;height:13px;border:1.8px solid #65778d;border-radius:50%;position:absolute;left:16px;top:15px;pointer-events:none;box-sizing:border-box}
+.receiptSearchIcon:after{content:'';position:absolute;width:6px;height:1.8px;background:#65778d;transform:rotate(45deg);left:9px;top:10px;border-radius:1px}
+.receiptPremiumListHeader{font-size:13px;color:#65778d;margin:18px 0 10px;font-weight:600}
+.receiptPremiumGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;align-items:start}
+.receiptPremiumGrid>.receivingEmpty{grid-column:1/-1;border:1px solid #dce3ee;border-radius:14px;background:#fff}
+.receiptPremiumCard{box-sizing:border-box;background:#fff;border:1px solid #dce3ee;border-radius:14px;overflow:hidden;min-width:0;transition:border-color .15s,box-shadow .15s}
+.receiptPremiumCard:has(a.receiptPremiumMain:hover){border-color:#9cbbdf;box-shadow:0 3px 16px #17365d0d}
+.receiptPremiumMain{display:block;padding:16px;color:#172d48;text-decoration:none}
+a.receiptPremiumMain:focus-visible{outline:3px solid #60a5fa;outline-offset:-3px;border-radius:13px}
+.receiptPremiumHeading{display:flex;align-items:center;gap:10px;min-width:0}
+.receiptPremiumHeadingText{flex:1;min-width:0}
+.receiptPremiumHeading h3{margin:0 0 4px;font-size:16px;line-height:1.3;overflow-wrap:anywhere}
+.receiptPremiumHeadingText>span{font-size:12px;line-height:1.4;color:#66778c}
+.receiptPremiumIcon{display:grid;place-items:center;background:#ebf1fb;border-radius:10px;width:38px;height:38px;flex:0 0 38px;color:#24568f}
+.receiptPremiumIcon i{width:20px;height:18px;border:1.7px solid currentColor;border-radius:3px;box-sizing:border-box;position:relative}
+.receiptPremiumIcon i:before{content:'';position:absolute;width:100%;height:1.7px;top:5px;left:0;background:currentColor}
+.receiptPremiumIcon i:after{content:'';position:absolute;width:5px;height:5px;border:1.5px solid currentColor;border-top:0;box-sizing:border-box;top:0;left:6px}
+.receiptPremiumArrow{font-size:25px;color:#71839a;line-height:1}
+.receiptPremiumStats{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;margin-top:17px;align-items:center;font-variant-numeric:tabular-nums}
+.receiptPremiumMetric{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.receiptPremiumStats span{font-size:12px;color:#64748b;line-height:1.35}
+.receiptPremiumStats strong{font-size:19px;line-height:1.2;color:#1c395a;white-space:nowrap}
+.receiptPremiumMetric strong[data-complete=true]{color:#18754a}
+.receiptPremiumMetric small{font-size:12px;margin-left:2px;color:#64748b;font-weight:500}
+.receivingOrders .receiptPremiumIdentified progress{display:block;appearance:none;width:100%;height:5px;margin:8px 0 0;border:0;border-radius:5px;background:#e7edf4;overflow:hidden;accent-color:#b58127}
+.receivingOrders .receiptPremiumIdentified progress::-webkit-progress-bar{background:#e7edf4;border-radius:5px}
+.receivingOrders .receiptPremiumIdentified progress::-webkit-progress-value{background:#b58127;border-radius:5px}
+.receivingOrders .receiptPremiumIdentified progress::-moz-progress-bar{background:#b58127;border-radius:5px}
+.receivingOrders .receiptPremiumIdentified progress[data-complete=true]{accent-color:#28875a}
+.receivingOrders .receiptPremiumIdentified progress[data-complete=true]::-webkit-progress-value{background:#28875a}
+.receivingOrders .receiptPremiumIdentified progress[data-complete=true]::-moz-progress-bar{background:#28875a}
+.receiptPremiumCount{border-left:1px solid #e7edf4;padding-left:14px;display:flex;flex-direction:column;gap:4px}
+.receiptPremiumStatus{margin-top:12px;font-size:12px;color:#64748b;font-weight:600}
+.receiptPremiumStatus[data-registered=true]{color:#18754a}
+.receiptPremiumCard>.receivingReceiptDestinations{margin:0 16px 14px}
+.receiptPremiumCard>.receivingReceiptDestinations>summary{min-height:44px;padding-top:10px}
+.receiptPremiumCard> :not(.receiptPremiumMain):not(.receivingReceiptDestinations){margin-left:16px;margin-right:16px}
+.receivingOrders button.receiptPremiumReset{display:block;margin:10px auto 0;background:#fff;border:1px solid #d5deea;border-radius:9px;color:#174a85;box-shadow:none;padding:8px 12px}
+@media(max-width:560px){.receiptPremiumToolbar{grid-template-columns:1fr;gap:8px}.receiptPremiumGrid{grid-template-columns:1fr;gap:10px}.receiptPremiumMain{padding:14px}.receiptPremiumStats{gap:12px}.receiptPremiumCount{padding-left:12px}}

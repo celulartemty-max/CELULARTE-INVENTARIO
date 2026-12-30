@@ -5,7 +5,10 @@ import type { ReceiptOverview } from '@/lib/inventory/receiving-overview';
 
 export default function ReceivingReceiptCard({ receipt: r }: { receipt: ReceiptOverview }) {
     const status = r.status === 'ARCHIVED' ? 'Archivada · solo ajenas' : r.status === 'DRAFT' ? 'En captura' : r.status === 'CLOSED' ? 'Pendiente de registrar' : 'Registrada';
-    const date = r.arrival_date.slice(0, 10).split('-').reverse().join('/');
+    const date = r.arrival_date.slice(0,10).split('-').reverse().join('/');
+    const calendarDate=new Date(r.arrival_date.slice(0,10)+'T12:00:00Z');
+    const day = Number.isNaN(calendarDate.getTime())?'Recepción':new Intl.DateTimeFormat('es-MX',{weekday:'long',timeZone:'UTC'}).format(calendarDate);
+    const title = day.charAt(0).toUpperCase()+day.slice(1)+' · '+r.total_boxes+' '+(r.total_boxes===1?'caja':'cajas');
     const boxesForDestination = r.destinations.reduce((n, d) => n + d.boxes, 0);
     const destinationCounted = r.destinations.reduce((n, d) => n + (d.can_open ? d.counted : 0), 0);
     const grouped = new Map<string, typeof r.destinations>();
@@ -13,11 +16,24 @@ export default function ReceivingReceiptCard({ receipt: r }: { receipt: ReceiptO
         const key = `${d.destination} · ${d.marking}`;
         grouped.set(key, [...(grouped.get(key) ?? []), d]);
     }
-    return <article className="receivingSessionCard receivingReceiptCard">
-        <div className="receivingSessionHeading"><span className="receivingSessionIcon" aria-hidden="true">📦</span><div><h3>{receiptTitle(r.arrival_date,r.total_boxes)}</h3><span>{date} · {r.origin}</span></div>{r.can_open && <span className="receivingSessionStatus" data-status={r.status}>{status}</span>}</div>
-        <div className="receivingSessionNumbers"><div><strong>{r.arrived} <small>/ {r.total_boxes}</small></strong><span>Cajas identificadas{!r.can_open && ' en origen'}</span></div><div><strong>{r.can_open ? r.counted ?? 0 : destinationCounted}</strong><span>{r.can_open ? 'Cajas propias contadas' : 'Cajas contadas en tu sucursal'}</span></div></div>
-        <progress aria-label={`Avance de cajas de ${r.reference}`} max={r.total_boxes} value={r.arrived}/>
-        <div className="receivingSessionFooter"><span>{Math.max(0, r.total_boxes - r.arrived)} por identificar</span>{r.can_open && <Link className="receivingReceiptOpen" href={`/entradas/pedidos/${r.id}`}>Abrir recepción →</Link>}</div>
+    const complete=r.arrived>=r.total_boxes;
+    const body=<>
+      <div className="receiptPremiumHeading">
+        <span className="receiptPremiumIcon" aria-hidden="true"><i/></span>
+        <div className="receiptPremiumHeadingText"><h3>{title}</h3><span>{date} · {r.origin}</span></div>
+        {r.can_open&&<span className="receiptPremiumArrow" aria-hidden="true">›</span>}
+      </div>
+      <div className="receiptPremiumStats">
+        <div className="receiptPremiumIdentified">
+          <div className="receiptPremiumMetric"><span>Identificadas{!r.can_open&&' en origen'}</span><strong data-complete={complete}>{r.arrived}<small>/{r.total_boxes}</small></strong></div>
+          <progress aria-label={`Cajas identificadas de ${title}`} max={Math.max(1,r.total_boxes)} value={Math.min(r.arrived,r.total_boxes)} data-complete={complete}/>
+        </div>
+        <div className="receiptPremiumCount"><span>{r.can_open?'Cajas propias contadas':'Contadas en tu sucursal'}</span><strong>{r.can_open?r.counted??0:destinationCounted}</strong></div>
+      </div>
+      {r.can_open&&<div className="receiptPremiumStatus" data-registered={status==='Registrada'}>{status}</div>}
+    </>;
+    return <article className="receivingReceiptCard receiptPremiumCard">
+      {r.can_open?<Link className="receiptPremiumMain" href={`/entradas/pedidos/${r.id}`}>{body}</Link>:<div className="receiptPremiumMain">{body}</div>}
         {r.can_delete&&<DeleteEmptyReceipt id={r.id} title={receiptTitle(r.arrival_date,r.total_boxes)}/>}
         {r.destinations.length > 0 && <details className="receivingReceiptDestinations"><summary><span><b>Cajas por sucursal</b><small>{boxesForDestination} de estas {r.total_boxes} cajas {r.can_open ? 'son para otra sucursal' : 'son para tu sucursal'}</small></span><span className="receivingReceiptChevron" aria-hidden="true">⌄</span></summary>
             <div className="receivingReceiptDestinationList">{Array.from(grouped, ([name, orders]) => <section key={name} className="receivingReceiptDestination"><div className="receivingReceiptDestinationTitle"><h4>{name}</h4><span>{orders.reduce((n, o) => n + o.boxes, 0)} cajas</span></div>
