@@ -79,8 +79,8 @@ test('missing Plaza uses previously captured Treviño quantity; zero confirmed T
  const f=fixture(opts);await f.saveFinalCount(f.user,closePayload(),id(8));assert.equal(f.plaza[0].lines[0].quantity,expected);assert.equal(f.queries.at(-1).sql,'SHIP_SAME_TRANSACTION');
  }
 });
-test('ambiguous source, conflicting zero, or total less than recorded Plaza fail before any writes',async()=>{
- for(const [opts,qty] of [[{empty:true,status:'DRAFT'},563],[{plazaQty:300},299],[{plazaQty:300,trevinoWaived:true},563],[{empty:true,waived:true,status:'CANCELLED',trevinoWaived:true},563]]){
+test('ambiguous source or conflicting positive contribution with confirmed zero fail before any writes',async()=>{
+ for(const [opts,qty] of [[{empty:true,status:'DRAFT'},563],[{plazaQty:300,trevinoWaived:true},563],[{empty:true,waived:true,status:'CANCELLED',trevinoWaived:true},563]]){
  const f=fixture(opts);await assert.rejects(f.saveFinalCount(f.user,closePayload(qty),id(8)));assert.ok(!f.queries.some(q=>/^(INSERT|UPDATE|DELETE|SHIP)/.test(q.sql)));
  }
 });
@@ -98,4 +98,20 @@ test('145 Plaza and draft 194 Treviño: entered physical total 194 stays 194, on
  const result=await f.saveFinalCount(f.user,closePayload(194),id(8));assert.equal(result.total,194);
  const q=f.queries.find(q=>q.sql.startsWith('INSERT INTO full_final_count_lines'));assert.deepEqual(Array.from(q.args),[id(1),id(3),194,145]);
  assert.equal(f.finalAdjustment([{...line(194),plaza_quantity:145}],'origin')[0].quantity,49);
+});
+
+test('275 Plaza, FULL 266 or 226: close with pending entry 9 or 49, even with confirmed zero Treviño',async()=>{
+ for(const status of ['CLOSED','DRAFT','POS_REGISTERED'])for(const trevinoWaived of [true,false])for(const quantity of [266,226,275]){
+  const f=fixture({plazaQty:275,status,trevinoWaived});
+  const result=await f.saveFinalCount(f.user,closePayload(quantity),id(8));
+  assert.equal(result.total,quantity);assert.equal(result.shipped,true);
+  const q=f.queries.find(q=>q.sql.startsWith('INSERT INTO full_final_count_lines'));
+  assert.deepEqual(Array.from(q.args),[id(1),id(3),quantity,275]);
+  const actual={...line(quantity),plaza_quantity:275};
+  assert.equal(f.finalAdjustment([actual],'origin').length,0);
+  assert.equal(f.finalAdjustment([actual],'destination')[0]?.quantity??0,275-quantity);
+  assert.equal(f.plaza[0].lines[0].quantity,275);
+  assert.ok(!f.queries.some(q=>q.sql.includes('INSERT INTO pos_registration_events')));
+  assert.equal(f.queries.at(-1).sql,'SHIP_SAME_TRANSACTION');
+ }
 });

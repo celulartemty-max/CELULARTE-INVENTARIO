@@ -89,11 +89,12 @@ export async function saveFinalCount(u:SessionUser,raw:unknown,requestId:string)
    const trevino=new Map<string,number>();for(const p of captured)for(const l of p.lines)trevino.set(l.product_id,(trevino.get(l.product_id)??0)+l.quantity);
    const trevinoZero=captured.length>0&&captured.every(p=>p.waived_at&&p.lines.length===0);
    const plazaZero=plaza.length>0&&plaza.every(p=>p.waived_at&&p.lines.length===0);
+   // A negative derived Treviño delta is a pending entry for surplus from Plaza, not a negative FULL quantity.
    splitLines=d.lines.map(l=>{
     const p=existing.get(l.productId)??0;
     let t:number;
-    if(trevinoZero){if(plazaZero&&l.quantity>0)throw Error('Ambas sucursales confirmaron 0 piezas. Revisa el pedido.');if(existing.size&&p!==l.quantity)throw Error('Treviño confirmó 0 piezas. Revisa la aportación de Plaza en el pedido.');t=0;}
-    else if(existing.size||plazaZero){if(p>l.quantity)throw Error('El total FULL no puede ser menor que las piezas registradas de Plaza. Revisa el pedido.');t=l.quantity-p;}
+    if(trevinoZero){if(plazaZero&&l.quantity>0)throw Error('Ambas sucursales confirmaron 0 piezas. Revisa el pedido.');if(existing.size&&p<l.quantity)throw Error('Treviño confirmó 0 piezas. Revisa la aportación de Plaza en el pedido.');t=existing.size?l.quantity-p:0;}
+    else if(existing.size||plazaZero){t=l.quantity-p;}
     else if(trevino.has(l.productId)){t=trevino.get(l.productId)!;}
     else if(before?.split_confirmed&&!before.stale&&before.lines.some(b=>b.product_id===l.productId&&b.plaza_quantity===0)){t=l.quantity;}
     else if(l.quantity===0){t=0;}
