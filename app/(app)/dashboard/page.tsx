@@ -50,7 +50,7 @@ export default async function Dashboard(){
     </section>
     <section className="dashStatsV2" aria-label="Resumen operativo">
       <Link href="/entradas/pedidos?status=open" className="statV2"><span className="statV2Icon toneBlue"><MovementIcon kind="RECEPTION"/></span><strong>{Number(receipts.open).toLocaleString('es-MX')}</strong><small>Recepciones<br/>en proceso</small><span className="statV2Arrow">›</span></Link>
-      <Link href="/movimientos?view=exits-open&amp;scope=independent" className="statV2"><span className="statV2Icon toneRed"><MovementIcon kind="EXIT"/></span><strong>{Number(exitRows[0]?.pending_exits??0).toLocaleString('es-MX')}</strong><small>Salidas<br/>en proceso</small><span className="statV2Arrow">›</span></Link>
+      <Link href="/salidas" className="statV2"><span className="statV2Icon toneRed"><MovementIcon kind="EXIT"/></span><strong>{Number(exitRows[0]?.pending_exits??0).toLocaleString('es-MX')}</strong><small>Salidas<br/>en proceso</small><span className="statV2Arrow">›</span></Link>
       <Link href="/salidas/pedidos" className="statV2"><span className="statV2Icon toneRed"><MovementIcon kind="EXIT"/></span><strong>{pendingOrderCount.toLocaleString('es-MX')}</strong><small>Gestión de<br/>Pedidos</small><span className="statV2Arrow">›</span></Link>
       <Link href="/movimientos?view=transfers-active" className="statV2"><span className="statV2Icon tonePurple"><MovementIcon kind="TRANSFER"/></span><strong>{Number(stats.active_transfers??0).toLocaleString('es-MX')}</strong><small>Traspasos<br/>activos</small><span className="statV2Arrow">›</span></Link>
     </section>
