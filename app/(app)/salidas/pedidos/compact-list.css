@@ -39,3 +39,10 @@
 
 
 @media(max-width:600px){.fullOrderList .fullOrderSearch{margin-bottom:20px}}
+
+.fullOrderList .fullListHeading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:12px 0 16px}
+.fullOrderList .fullListHeading h1{font-size:26px;line-height:1.2;margin:0}
+.fullOrderList .fullListNew{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:1px solid #1554b8;border-radius:10px;background:#1554b8;color:#fff;font-size:14px;font-weight:650;text-decoration:none;white-space:nowrap}
+.fullOrderList .fullListNew:hover{background:#12479b}
+.fullOrderList .fullListNew:focus-visible{outline:3px solid #2779db;outline-offset:2px}
+@media(max-width:600px){.fullOrderList .fullListHeading h1{font-size:24px}}
