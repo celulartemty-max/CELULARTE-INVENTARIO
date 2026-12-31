@@ -30,7 +30,10 @@ export default function ReceivingReceiptCard({ receipt: r }: { receipt: ReceiptO
         </div>
         <div className="receiptPremiumCount"><span>{r.can_open?'Cajas propias contadas':'Contadas en tu sucursal'}</span><strong>{r.can_open?r.counted??0:destinationCounted}</strong></div>
       </div>
-      {r.can_open&&<div className="receiptPremiumStatus" data-registered={status==='Registrada'}>{status}</div>}
+      {(r.can_open||r.packing_pending)&&<div className="receiptPremiumFooter">
+        {r.can_open&&<div className="receiptPremiumStatus" data-registered={status==='Registrada'}>{status}</div>}
+        {r.packing_pending&&<span className="receiptPackingAlert"><span aria-hidden="true">!</span> Packing list pendiente</span>}
+      </div>}
     </>;
     return <article className="receivingReceiptCard receiptPremiumCard">
       {r.can_open?<Link className="receiptPremiumMain" href={`/entradas/pedidos/${r.id}`}>{body}</Link>:<div className="receiptPremiumMain">{body}</div>}

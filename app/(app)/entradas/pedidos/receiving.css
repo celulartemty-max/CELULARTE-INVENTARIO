@@ -216,3 +216,8 @@ a.receiptPremiumMain:focus-visible{outline:3px solid #60a5fa;outline-offset:-3px
 .receiptPremiumCard> :not(.receiptPremiumMain):not(.receivingReceiptDestinations){margin-left:16px;margin-right:16px}
 .receivingOrders button.receiptPremiumReset{display:block;margin:10px auto 0;background:#fff;border:1px solid #d5deea;border-radius:9px;color:#174a85;box-shadow:none;padding:8px 12px}
 @media(max-width:560px){.receiptPremiumToolbar{grid-template-columns:1fr;gap:8px}.receiptPremiumGrid{grid-template-columns:1fr;gap:10px}.receiptPremiumMain{padding:14px}.receiptPremiumStats{gap:12px}.receiptPremiumCount{padding-left:12px}}
+
+.receiptPremiumFooter{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:12px}
+.receiptPremiumFooter .receiptPremiumStatus{margin-top:0}
+.receiptPackingAlert{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;background:#fff5dc;color:#805300;font-size:12px;font-weight:650;line-height:1.4}
+.receiptPackingAlert>span{display:grid;place-items:center;width:14px;height:14px;border:1px solid currentColor;border-radius:50%;font-size:10px;line-height:1;font-weight:800;box-sizing:border-box}
