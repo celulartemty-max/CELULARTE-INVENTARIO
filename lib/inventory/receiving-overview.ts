@@ -14,10 +14,11 @@ export type ReceiptDestination = {
     session_id: string; order_id: string; product: string; marking: string; shipping: string;
     destination: string; boxes: number; arrived: number; counted: number; can_open: boolean;
 };
+export type ReceiptMarkSummary = { marking: string; boxes: number };
 export type ReceiptOverview = {
     id: string; reference: string; arrival_date: string; created_at?: string; pending_count?:boolean; packing_pending?:boolean; fully_registered?:boolean; total_boxes: number; status: string;
     origin: string; arrived: number; counted: number | null; can_open: boolean;
-    destinations: ReceiptDestination[]; can_delete?:boolean; search_products?:string[];
+    destinations: ReceiptDestination[]; marking_summary?:ReceiptMarkSummary[]; can_delete?:boolean; search_products?:string[];
 };
 
 export async function receivingOverview(u: SessionUser): Promise<ReceiptOverview[]> {
@@ -50,11 +51,27 @@ export async function receivingOverview(u: SessionUser): Promise<ReceiptOverview
             GROUP BY b.session_id,o.id,p.name,dest.name ORDER BY dest.name,o.created_at,o.id`, [ids])).rows as ReceiptDestination[];
         const productRows=(await c.query(`SELECT b.session_id::text, array_agg(DISTINCT COALESCE(p.name,o.product_label,'Sin producto')) AS products FROM receiving_cartons b JOIN receiving_orders o ON o.id=b.order_id LEFT JOIN products p ON p.id=o.product_id WHERE o.voided_at IS NULL GROUP BY b.session_id`)).rows as {session_id:string;products:string[]}[];
         const productByReceipt=new Map(productRows.map(r=>[r.session_id,r.products]));
+        // Include physical cartons from both capture workflows; never infer a marking from the receiving branch.
+        const markRows=(await c.query(`WITH marks AS (
+            SELECT b.session_id,COALESCE(NULLIF(upper(btrim(b.marking)),''),NULLIF(upper(btrim(o.marking)),''),'SIN MARCA') marking,count(*) n
+            FROM receiving_cartons b JOIN receiving_orders o ON o.id=b.order_id
+            WHERE b.session_id IS NOT NULL AND o.voided_at IS NULL GROUP BY 1,2
+            UNION ALL
+            SELECT f.session_id,COALESCE(NULLIF(upper(btrim(f.marking)),''),'SIN MARCA') marking,sum(f.carton_count) n
+            FROM receiving_foreign_cartons f WHERE f.voided_at IS NULL GROUP BY 1,2
+        )
+        SELECT session_id::text,marking,sum(n)::int boxes FROM marks GROUP BY 1,2
+        ORDER BY session_id::text,CASE marking WHEN 'PER' THEN 0 WHEN 'JAPS' THEN 1 ELSE 2 END,marking`)).rows as (ReceiptMarkSummary & {session_id:string})[];
+        const marksByReceipt=new Map<string,ReceiptMarkSummary[]>();
+        for(const {session_id,marking,boxes} of markRows){
+            const group=marksByReceipt.get(session_id)??[];
+            group.push({marking,boxes});marksByReceipt.set(session_id,group);
+        }
         const byReceipt = new Map<string, ReceiptDestination[]>();
         for (const destination of destinations) {
             const group = byReceipt.get(destination.session_id) ?? [];
             group.push(destination); byReceipt.set(destination.session_id, group);
         }
-        return receipts.map(receipt => ({ ...receipt,can_delete:u.role==='MASTER'&&receipt.can_delete===true, destinations: byReceipt.get(receipt.id) ?? [],search_products:productByReceipt.get(receipt.id)??[] }));
+        return receipts.map(receipt => ({ ...receipt,can_delete:u.role==='MASTER'&&receipt.can_delete===true, destinations: byReceipt.get(receipt.id) ?? [],search_products:productByReceipt.get(receipt.id)??[],marking_summary:marksByReceipt.get(receipt.id)??[] }));
     });
 }

@@ -27,3 +27,16 @@ test('compact receipt card preserves permission gates for navigation, deletion a
  assert.match(src,/r\.counted\?\?0/);assert.match(src,/r\.arrived/);
  const v=read(dir+'receiving-views.tsx');assert.match(v,/tab==='registered'\?!!r\.fully_registered:!r\.fully_registered/);
 });
+
+test('receipt marking summary includes own and foreign cartons, honours per-carton marking and excludes voided rows',()=>{
+ const overview=read('lib/inventory/receiving-overview.ts');
+ assert.match(overview,/COALESCE\(NULLIF\(upper\(btrim\(b\.marking\)\),''\),NULLIF\(upper\(btrim\(o\.marking\)\),''\),'SIN MARCA'\)/);
+ assert.match(overview,/o\.voided_at IS NULL GROUP BY 1,2\s+UNION ALL/);
+ assert.match(overview,/FROM receiving_foreign_cartons f WHERE f\.voided_at IS NULL GROUP BY 1,2/);
+ assert.match(overview,/sum\(n\)::int boxes FROM marks GROUP BY 1,2/);
+ const card=read(dir+'receiving-receipt-card.tsx');
+ assert.match(card,/r\.marking_summary\?\?\[\]/);
+ assert.match(card,/m\.boxes===1\?'caja':'cajas'/);
+ assert.match(card,/r\.destinations\.length===0&&marks\.length>0/);
+ assert.doesNotMatch(card,/Cajas por sucursal/);
+});
