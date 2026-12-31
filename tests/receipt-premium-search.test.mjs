@@ -20,12 +20,13 @@ test('live receipt filtering accepts date, accent-insensitive branch, product an
  assert.equal(filterReceipts(rows,'','').length,3);
  assert.equal(rows[1].counted,12);
 });
-test('compact receipt card preserves permission gates for navigation, deletion and destination links',()=>{
+test('compact receipt card preserves permission gates and destination navigation remains in orders',()=>{
  const src=read(dir+'receiving-receipt-card.tsx');
  assert.match(src,/r.can_open\?<Link/);assert.match(src,/r.can_delete&&<DeleteEmptyReceipt/);
- assert.match(src,/o.can_open \? <Link/);assert.match(src,/r\.destinations\.length > 0/);
+ assert.doesNotMatch(src,/receivingReceiptDestinations|receiptMarkToggle|Ver detalle de otras sucursales/);
  assert.match(src,/r\.count_pending_boxes\?\?0/);assert.match(src,/r\.arrived/);
  const v=read(dir+'receiving-views.tsx');assert.match(v,/tab==='registered'\?!!r\.fully_registered:!r\.fully_registered/);
+ assert.match(v,/o\.destination_order\?`\/entradas\/pedidos\/destino\/\$\{o\.id\}`/);
 });
 
 test('receipt marking summary includes own and foreign cartons, honours per-carton marking and excludes voided rows',()=>{
@@ -40,12 +41,13 @@ test('receipt marking summary includes own and foreign cartons, honours per-cart
  assert.doesNotMatch(card,/Cajas por sucursal/);
 });
 
-test('marking summary occupies the right metric; count progress is separate from destination details',()=>{
+test('marking summary and count progress remain visible without redundant details',()=>{
  const card=read(dir+'receiving-receipt-card.tsx');
  const metric=card.slice(card.indexOf('<div className="receiptPremiumStats">'),card.indexOf('{(r.can_open||r.packing_pending)'));
  assert.match(metric,/receiptPremiumMarkSummary">\{markingSummary\}/);
  assert.doesNotMatch(metric,/countedSummary|receiptPremiumCount/);
- assert.match(card,/<summary className="receiptMarkToggle"><span className="receiptDestinationLabel">Ver detalle de otras sucursales/);
+ assert.doesNotMatch(card,/<details|receivingReceiptDestination|Ver detalle de otras sucursales/);
+ assert.match(card,/r\.packing_pending&&<span className="receiptPackingAlert"/);
  assert.match(card,/Falta 1 caja por contar/);
  assert.match(card,/Faltan \$\{pending\} cajas por contar/);
  assert.match(card,/complete\?'Conteo completo':null/);
