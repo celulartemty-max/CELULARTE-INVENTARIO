@@ -24,7 +24,7 @@ test('compact receipt card preserves permission gates for navigation, deletion a
  const src=read(dir+'receiving-receipt-card.tsx');
  assert.match(src,/r.can_open\?<Link/);assert.match(src,/r.can_delete&&<DeleteEmptyReceipt/);
  assert.match(src,/o.can_open \? <Link/);assert.match(src,/r\.destinations\.length > 0/);
- assert.match(src,/r\.counted\?\?0/);assert.match(src,/r\.arrived/);
+ assert.match(src,/r\.count_pending_boxes\?\?0/);assert.match(src,/r\.arrived/);
  const v=read(dir+'receiving-views.tsx');assert.match(v,/tab==='registered'\?!!r\.fully_registered:!r\.fully_registered/);
 });
 
@@ -37,15 +37,20 @@ test('receipt marking summary includes own and foreign cartons, honours per-cart
  const card=read(dir+'receiving-receipt-card.tsx');
  assert.match(card,/r\.marking_summary\?\?\[\]/);
  assert.match(card,/m\.boxes===1\?'caja':'cajas'/);
- assert.match(card,/r\.destinations\.length===0&&<div className="receiptMarkFooter">\{countedSummary\}/);
  assert.doesNotMatch(card,/Cajas por sucursal/);
 });
 
-test('marking summary occupies the right metric and counts move below with destination links intact',()=>{
+test('marking summary occupies the right metric; count progress is separate from destination details',()=>{
  const card=read(dir+'receiving-receipt-card.tsx');
  const metric=card.slice(card.indexOf('<div className="receiptPremiumStats">'),card.indexOf('{(r.can_open||r.packing_pending)'));
  assert.match(metric,/receiptPremiumMarkSummary">\{markingSummary\}/);
  assert.doesNotMatch(metric,/countedSummary|receiptPremiumCount/);
- assert.match(card,/<summary className="receiptMarkToggle">\{countedSummary\}/);
- assert.match(card,/countedSummary=<span className="receiptCountInline">/);
+ assert.match(card,/<summary className="receiptMarkToggle"><span className="receiptDestinationLabel">Ver detalle de otras sucursales/);
+ assert.match(card,/Falta 1 caja por contar/);
+ assert.match(card,/Faltan \$\{pending\} cajas por contar/);
+ assert.match(card,/complete\?'Conteo completo':null/);
+ assert.doesNotMatch(card,/Cajas propias contadas|countedSummary/);
+ const overview=read('lib/inventory/receiving-overview.ts');
+ assert.match(overview,/o\.voided_at IS NULL AND dest\.name IN \('Treviño','Plaza del Audio'\)\)::int countable_boxes/);
+ assert.match(overview,/o\.voided_at IS NULL AND dest\.name IN \('Treviño','Plaza del Audio'\) AND b\.counted_at IS NULL\)::int count_pending_boxes/);
 });

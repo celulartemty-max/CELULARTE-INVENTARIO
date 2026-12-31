@@ -241,3 +241,8 @@ a.receiptPremiumMain:focus-visible{outline:3px solid #60a5fa;outline-offset:-3px
 .receiptCountInline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#64748b;line-height:1.4}
 .receiptCountInline strong{color:#1c395a;font-size:16px;font-variant-numeric:tabular-nums}
 @media(max-width:560px){.receiptPremiumMarkSummary{padding-left:10px}}
+
+.receiptPremiumStatusLine{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
+.receiptCountProgress{font-size:12px;font-weight:650;line-height:1.4;color:#805300}
+.receiptCountProgress[data-complete=true]{color:#18754a}
+.receiptDestinationLabel{font-size:12px;font-weight:600;color:#24568f}

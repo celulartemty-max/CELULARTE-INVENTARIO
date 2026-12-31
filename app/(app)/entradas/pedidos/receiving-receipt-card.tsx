@@ -11,14 +11,14 @@ export default function ReceivingReceiptCard({ receipt: r }: { receipt: ReceiptO
     const title = day.charAt(0).toUpperCase()+day.slice(1)+' · '+r.total_boxes+' '+(r.total_boxes===1?'caja':'cajas');
     const marks=r.marking_summary??[];
     const markingSummary=<span className="receiptMarkList" aria-label="Cajas identificadas por código">{marks.map(m=><span className="receiptMarkItem" key={m.marking}><strong>{m.marking}</strong><span>· {m.boxes} {m.boxes===1?'caja':'cajas'}</span></span>)}</span>;
-    const destinationCounted = r.destinations.reduce((n, d) => n + (d.can_open ? d.counted : 0), 0);
     const grouped = new Map<string, typeof r.destinations>();
     for (const d of r.destinations) {
         const key = `${d.destination} · ${d.marking}`;
         grouped.set(key, [...(grouped.get(key) ?? []), d]);
     }
-    const countedSummary=<span className="receiptCountInline"><span>{r.can_open?'Cajas propias contadas':'Contadas en tu sucursal'}</span><strong>{r.can_open?r.counted??0:destinationCounted}</strong></span>;
     const complete=r.arrived>=r.total_boxes;
+    const pending=r.count_pending_boxes??0;
+    const countProgress=(r.countable_boxes??0)>0&&status!=='Registrada'?(pending>0?(pending===1?'Falta 1 caja por contar':`Faltan ${pending} cajas por contar`):complete?'Conteo completo':null):null;
     const body=<>
       <div className="receiptPremiumHeading">
         <span className="receiptPremiumIcon" aria-hidden="true"><i/></span>
@@ -33,18 +33,17 @@ export default function ReceivingReceiptCard({ receipt: r }: { receipt: ReceiptO
         {marks.length>0&&<div className="receiptPremiumMarkSummary">{markingSummary}</div>}
       </div>
       {(r.can_open||r.packing_pending)&&<div className="receiptPremiumFooter">
-        {r.can_open&&<div className="receiptPremiumStatus" data-registered={status==='Registrada'}>{status}</div>}
+        {r.can_open&&<div className="receiptPremiumStatusLine"><div className="receiptPremiumStatus" data-registered={status==='Registrada'}>{status}</div>{countProgress&&<span className="receiptCountProgress" data-complete={pending===0}>{countProgress}</span>}</div>}
         {r.packing_pending&&<span className="receiptPackingAlert"><span aria-hidden="true">!</span> Packing list pendiente</span>}
       </div>}
     </>;
     return <article className="receivingReceiptCard receiptPremiumCard">
       {r.can_open?<Link className="receiptPremiumMain" href={`/entradas/pedidos/${r.id}`}>{body}</Link>:<div className="receiptPremiumMain">{body}</div>}
         {r.can_delete&&<DeleteEmptyReceipt id={r.id} title={receiptTitle(r.arrival_date,r.total_boxes)}/>}
-        {r.destinations.length > 0 && <details className="receivingReceiptDestinations"><summary className="receiptMarkToggle">{countedSummary}<span className="receivingReceiptChevron" aria-hidden="true">⌄</span></summary>
+        {r.destinations.length > 0 && <details className="receivingReceiptDestinations"><summary className="receiptMarkToggle"><span className="receiptDestinationLabel">Ver detalle de otras sucursales</span><span className="receivingReceiptChevron" aria-hidden="true">⌄</span></summary>
             <div className="receivingReceiptDestinationList">{Array.from(grouped, ([name, orders]) => <section key={name} className="receivingReceiptDestination"><div className="receivingReceiptDestinationTitle"><h4>{name}</h4><span>{orders.reduce((n, o) => n + o.boxes, 0)} cajas</span></div>
                 {orders.map(o => <div key={o.order_id} className="receivingReceiptDestinationOrder"><div><b>{o.product}</b><small>{o.shipping} · {o.boxes} cajas de esta recepción</small><small>{o.arrived} recibidas en destino · {o.counted} contadas</small></div>{o.can_open ? <Link className="receivingReceiptDestinationOpen" href={`/entradas/pedidos/destino/${o.order_id}`}>Ver cajas →</Link> : <span className="receivingReceiptDestinationWait">Confirma su llegada en {o.destination}</span>}</div>)}
             </section>)}</div>
         </details>}
-        {r.destinations.length===0&&<div className="receiptMarkFooter">{countedSummary}</div>}
     </article>;
 }

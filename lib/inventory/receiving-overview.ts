@@ -18,6 +18,7 @@ export type ReceiptMarkSummary = { marking: string; boxes: number };
 export type ReceiptOverview = {
     id: string; reference: string; arrival_date: string; created_at?: string; pending_count?:boolean; packing_pending?:boolean; fully_registered?:boolean; total_boxes: number; status: string;
     origin: string; arrived: number; counted: number | null; can_open: boolean;
+    countable_boxes?:number; count_pending_boxes?:number;
     destinations: ReceiptDestination[]; marking_summary?:ReceiptMarkSummary[]; can_delete?:boolean; search_products?:string[];
 };
 
@@ -33,6 +34,8 @@ export async function receivingOverview(u: SessionUser): Promise<ReceiptOverview
             ($1::uuid[] IS NULL OR s.branch_id=ANY($1::uuid[])) can_open,(${emptyReceiptSql}) can_delete,
             count(b.id) FILTER(WHERE o.voided_at IS NULL)::int + COALESCE((SELECT sum(f.carton_count) FROM receiving_foreign_cartons f WHERE f.session_id=s.id AND f.voided_at IS NULL),0)::int arrived,
             CASE WHEN $1::uuid[] IS NULL OR s.branch_id=ANY($1::uuid[]) THEN count(b.counted_at)::int ELSE NULL END counted,
+            count(b.id) FILTER(WHERE o.voided_at IS NULL AND dest.name IN ('Treviño','Plaza del Audio'))::int countable_boxes,
+            count(b.id) FILTER(WHERE o.voided_at IS NULL AND dest.name IN ('Treviño','Plaza del Audio') AND b.counted_at IS NULL)::int count_pending_boxes,
             count(b.id) FILTER(WHERE o.voided_at IS NULL AND (NOT o.is_foreign OR (o.marking IN ('PER','JAPS') AND dest.status='ACTIVE' AND dest.name IN ('Treviño','Plaza del Audio'))) AND NOT EXISTS(SELECT 1 FROM receiving_cartons packing_box JOIN receiving_items content ON content.carton_id=packing_box.id WHERE packing_box.order_id=o.id))>0 packing_pending
             FROM receiving_sessions s JOIN branches origin ON origin.id=s.branch_id
             LEFT JOIN receiving_cartons b ON b.session_id=s.id LEFT JOIN receiving_orders o ON o.id=b.order_id LEFT JOIN branches dest ON dest.id=o.destination_branch_id
