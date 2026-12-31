@@ -16,10 +16,6 @@ export default async function Page({searchParams}:{searchParams:Promise<{page?:s
  return <div className="fullWorkspace fullOrderList">
   <Link className="fullListBack" href="/salidas">← Salidas</Link>
   <h1>Gestión de Pedidos</h1>
-  <nav className="fullListTabs" aria-label="Plataforma de pedidos">
-   <Link href="/salidas/pedidos" aria-current="page">Mercado Libre</Link>
-   <Link href="/salidas/pedidos/tiktok">TikTok</Link>
-  </nav>
   <FullOrderSearch orders={orders} initialHistory={query.view==='history'} initialQuery={search} initialPage={page} scoped={user.role!=='MASTER'}/>
  </div>;
 }
