@@ -2,7 +2,7 @@ import DiscardExit from './discard-exit';
 import {groupPendingExitRows} from '@/lib/inventory/group-exit-rows';
 import Link from "next/link";
 import { TransferReceiptList } from '../dashboard/transfer-receipt-notice';
-import { requireUser, getAuthorizedBranchIds } from "@/lib/auth/authorization";
+import { requireUser, getAuthorizedBranchIds, hasModulePermission } from "@/lib/auth/authorization";
 import { sql } from "@/lib/db";
 import { isMyPendingMovement } from '@/lib/inventory/movement-owner';
 import './movement-list.css';
@@ -21,7 +21,7 @@ type IconKind='RECEPTION'|'RETURN'|'EXIT'|'TRANSFER';
 function MovementIcon({kind}:{kind:IconKind}){const common={width:26,height:26,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round' as const,strokeLinejoin:'round' as const,'aria-hidden':true};if(kind==='RECEPTION')return <svg {...common}><path d="M4.5 8.2 12 4l7.5 4.2v8.4L12 21l-7.5-4.4Z"/><path d="m4.8 8.4 7.2 4.1 7.2-4.1M12 12.5V21"/><path d="M12 2v6m0 0-2.2-2.2M12 8l2.2-2.2"/></svg>;if(kind==='RETURN')return <svg {...common}><path d="M8 7H5V4"/><path d="M5.4 7A8 8 0 1 1 4 14"/><path d="M9 10.2 12 8.5l3 1.7v3.6L12 15.5l-3-1.7Z"/><path d="m9.2 10.3 2.8 1.6 2.8-1.6"/></svg>;if(kind==='EXIT')return <svg {...common}><path d="M10 5H5v14h5"/><path d="M13 8l4 4-4 4M17 12H9"/></svg>;return <svg {...common}><path d="M4 8h14M15 5l3 3-3 3M20 16H6M9 13l-3 3 3 3"/></svg>}
 const iconKind=(v:string):IconKind=>v==='EXIT'?'EXIT':v==='TRANSFER'?'TRANSFER':v.startsWith('RETURN_')?'RETURN':'RECEPTION';
 
-export default async function MovimientosPage({searchParams}:{searchParams:Promise<{view?:string;owner?:string}>}){
+export default async function MovimientosPage({searchParams}:{searchParams:Promise<{view?:string;owner?:string;scope?:string}>}){
   const user=await requireUser(); const sp=await searchParams;
   if(sp.view==='transfers-receive')return <TransferReceiptList user={user}/>;
   const branches=await getAuthorizedBranchIds(user);
@@ -42,9 +42,12 @@ export default async function MovimientosPage({searchParams}:{searchParams:Promi
   }
   const fullOrderRefs=await sql`SELECT movement_id::text id FROM full_order_exits`;
   const fullOrderIds=new Set(fullOrderRefs.map(r=>String(r.id)));
+  const independent=view==='exits-open'&&sp.scope==='independent';
+  const independentRows=independent&&await hasModulePermission(user,'SALIDAS')?await sql`SELECT e.movement_id::text id FROM exits e WHERE e.channel::text<>'TIKTOK' AND NOT EXISTS(SELECT 1 FROM full_order_exits f WHERE f.movement_id=e.movement_id) AND NOT EXISTS(SELECT 1 FROM tiktok_order_exits x WHERE x.movement_id=e.movement_id) AND EXISTS(SELECT 1 FROM inventory_movements m WHERE m.id=e.movement_id AND m.movement_type='EXIT' AND m.status::text='DRAFT' AND (${branches}::uuid[] IS NULL OR m.branch_id=ANY(${branches}::uuid[])))`:[];
+  const independentIds=new Set(independentRows.map(r=>String(r.id)));
   const mine=sp.owner==='mine'&&view!=='receptions-closed';
-  const filterHref=(owner:string)=>'/movimientos?'+new URLSearchParams({...view!=='all'?{view}:{},...owner==='mine'?{owner}:{}}).toString();
-  const filteredRows=allRows.filter(r=>{if(mine&&!isMyPendingMovement(r,user.id))return false;const type=String(r.type),status=String(r.status??'');if(view==='pending')return !registered(r)&&!['CANCELLED','COMPLETED'].includes(status);if(!registered(r)&&!['receptions-closed','exits-open','transfers-active'].includes(view))return false;if(view==='orders')return type==='EXIT'&&fullOrderIds.has(String(r.id));if(view==='receptions')return type==='RECEPTION';if(view==='exits')return type==='EXIT'&&!fullOrderIds.has(String(r.id));if(view==='transfers')return type==='TRANSFER';if(view==='returns')return type.startsWith('RETURN_');if(view==='receptions-closed')return type==='RECEPTION'&&status!=='DRAFT'&&Boolean(r.recent);if(view==='exits-open')return type==='EXIT'&&status==='DRAFT';if(view==='transfers-active')return type==='TRANSFER'&&!['COMPLETED','CANCELLED'].includes(status);return true});
+  const filterHref=(owner:string)=>'/movimientos?'+new URLSearchParams({...view!=='all'?{view}:{},...independent?{scope:'independent'}:{},...owner==='mine'?{owner}:{}}).toString();
+  const filteredRows=allRows.filter(r=>{if(mine&&!isMyPendingMovement(r,user.id))return false;const type=String(r.type),status=String(r.status??'');if(view==='pending')return !registered(r)&&!['CANCELLED','COMPLETED'].includes(status);if(!registered(r)&&!['receptions-closed','exits-open','transfers-active'].includes(view))return false;if(view==='orders')return type==='EXIT'&&fullOrderIds.has(String(r.id));if(view==='receptions')return type==='RECEPTION';if(view==='exits')return type==='EXIT'&&!fullOrderIds.has(String(r.id));if(view==='transfers')return type==='TRANSFER';if(view==='returns')return type.startsWith('RETURN_');if(view==='receptions-closed')return type==='RECEPTION'&&status!=='DRAFT'&&Boolean(r.recent);if(view==='exits-open')return type==='EXIT'&&status==='DRAFT'&&(!independent||independentIds.has(String(r.id)));if(view==='transfers-active')return type==='TRANSFER'&&!['COMPLETED','CANCELLED'].includes(status);return true});
 
   const detailIds=filteredRows.filter(r=>r.type==='EXIT').map(r=>String(r.id));
   const exitDetails=detailIds.length?await sql`SELECT e.movement_id::text id,e.channel::text channel,e.reason,
