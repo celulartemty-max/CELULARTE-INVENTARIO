@@ -229,3 +229,15 @@ a.receiptPremiumMain:focus-visible{outline:3px solid #60a5fa;outline-offset:-3px
 .receiptMarkFooter{border-top:1px solid #e7edf6;margin:0 16px 14px;padding-top:10px}
 .receiptPremiumCard>.receivingReceiptDestinations>summary.receiptMarkToggle{min-height:32px;padding-top:10px;cursor:pointer;gap:8px}
 .receiptMarkToggle>.receivingReceiptChevron{flex-shrink:0}
+
+/* Swap the compact marking summary into the main metrics, and move the count below. */
+.receiptPremiumStats{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.receiptPremiumStats:not(:has(.receiptPremiumMarkSummary)){grid-template-columns:minmax(0,1fr)}
+.receiptPremiumMarkSummary{border-left:1px solid #e7edf4;padding-left:14px;min-width:0}
+.receiptPremiumMarkSummary .receiptMarkList{gap:4px}
+.receiptPremiumMarkSummary .receiptMarkItem{padding:4px 6px;max-width:100%;box-sizing:border-box;white-space:normal;flex-wrap:wrap;gap:3px;line-height:1.3}
+.receiptPremiumMarkSummary .receiptMarkItem strong{font-size:12px;color:#254a72;white-space:normal;overflow-wrap:anywhere}
+.receiptPremiumMarkSummary .receiptMarkItem span{font-size:12px;color:#435a74;white-space:nowrap}
+.receiptCountInline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#64748b;line-height:1.4}
+.receiptCountInline strong{color:#1c395a;font-size:16px;font-variant-numeric:tabular-nums}
+@media(max-width:560px){.receiptPremiumMarkSummary{padding-left:10px}}

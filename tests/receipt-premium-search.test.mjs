@@ -37,6 +37,15 @@ test('receipt marking summary includes own and foreign cartons, honours per-cart
  const card=read(dir+'receiving-receipt-card.tsx');
  assert.match(card,/r\.marking_summary\?\?\[\]/);
  assert.match(card,/m\.boxes===1\?'caja':'cajas'/);
- assert.match(card,/r\.destinations\.length===0&&marks\.length>0/);
+ assert.match(card,/r\.destinations\.length===0&&<div className="receiptMarkFooter">\{countedSummary\}/);
  assert.doesNotMatch(card,/Cajas por sucursal/);
+});
+
+test('marking summary occupies the right metric and counts move below with destination links intact',()=>{
+ const card=read(dir+'receiving-receipt-card.tsx');
+ const metric=card.slice(card.indexOf('<div className="receiptPremiumStats">'),card.indexOf('{(r.can_open||r.packing_pending)'));
+ assert.match(metric,/receiptPremiumMarkSummary">\{markingSummary\}/);
+ assert.doesNotMatch(metric,/countedSummary|receiptPremiumCount/);
+ assert.match(card,/<summary className="receiptMarkToggle">\{countedSummary\}/);
+ assert.match(card,/countedSummary=<span className="receiptCountInline">/);
 });
