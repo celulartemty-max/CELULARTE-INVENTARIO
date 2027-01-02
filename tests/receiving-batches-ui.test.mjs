@@ -426,3 +426,13 @@ test('packing form integrates the grid and keeps explicit per-order confirmation
  const grid=nodes(tree).find(n=>n.props?.onChange&&n.props?.packing);assert.ok(grid);assert.equal(grid.props.packing.reference,'PED-20');
  assert.match(text(tree),/Las cantidades contadas seguirán vacías/);assert.match(text(tree),/Confirmar contenido para este pedido/);
 });
+
+test('receipt order rows distribute product, destination and status in separate compact columns',()=>{
+ const html=renderToStaticMarkup(React.createElement(BatchIntake,{batches:[{...batch,marking:'PER',destination_name:'Treviño',packing_here:18}],pending:[],products,busy:false,draft:true,save:async()=>true,onOpen(){},canChangeDestination:true}));
+ assert.match(html,/receivingBatchTable/);
+ assert.match(html,/<th scope="col">Estado<\/th>/);
+ assert.match(html,/<td class="receivingBatchProduct">.*?receivingBatchMeta.*?<\/td>/);
+ assert.match(html,/<td class="receivingBatchDestination"[^>]*>.*?Treviño.*?Cambiar destino del pedido: Treviño.*?<\/td>/);
+ assert.match(html,/<td class="receivingBatchState">.*?Packing cargado.*?0\/18 contadas.*?<\/td>/);
+ assert.equal((html.match(/Abrir pedido/g)||[]).length,1);
+});
